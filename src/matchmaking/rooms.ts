@@ -1,0 +1,183 @@
+import { randomInt, randomUUID } from 'node:crypto';
+
+// 메모리 기반 방 / 초대 관리 (서버 1대 기준, 재시작 시 초기화)
+const ROOM_SIZE = 2;
+const PRESENCE_TIMEOUT_MS = 15_000; // 이 시간 동안 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냄
+const BATTLE_TIMEOUT_MS = 60 * 60_000; // 전투 결과가 이 시간 안에 오지 않으면 시작된 방을 지움
+const INVITE_TTL_MS = 30_000;
+
+export interface Room {
+  roomId: string;
+  hostId: string;
+  playerIds: string[];
+  ready: Set<string>;
+  state: 'waiting' | 'started';
+  seed: number; // 시작 전에는 0
+  startedAt: number;
+}
+
+export interface Invite {
+  inviteId: string;
+  fromId: string;
+  toId: string;
+  expiresAt: number;
+}
+
+/** 클라이언트 잘못으로 인한 실패. statusCode 가 그대로 HTTP 상태 코드가 된다. */
+export class MatchError extends Error {
+  constructor(
+    readonly statusCode: 400 | 404,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const rooms = new Map<string, Room>();
+const playerRoom = new Map<string, string>(); // playerId -> roomId
+const lastSeen = new Map<string, number>();
+const invites = new Map<string, Invite>();
+
+/** 모든 요청 처음에 호출: 요청한 플레이어의 접속 시각 갱신 + 만료 정리 */
+export function touch(playerId?: string, now = Date.now()): void {
+  if (playerId) lastSeen.set(playerId, now);
+  for (const [id, t] of lastSeen) {
+    if (now - t > PRESENCE_TIMEOUT_MS) {
+      lastSeen.delete(id);
+      leaveRoom(id);
+    }
+  }
+  for (const room of rooms.values()) {
+    if (room.state === 'started' && now - room.startedAt > BATTLE_TIMEOUT_MS) deleteRoom(room);
+  }
+  for (const [id, inv] of invites) if (now > inv.expiresAt) invites.delete(id);
+}
+
+export function listRooms(): Room[] {
+  return [...rooms.values()].filter((r) => r.state === 'waiting' && r.playerIds.length < ROOM_SIZE);
+}
+
+export function getMyRoom(playerId: string): Room {
+  const room = findRoom(playerId);
+  if (!room) throw new MatchError(404, 'not in a room');
+  return room;
+}
+
+/** A: 방 만들기 */
+export function createRoom(playerId: string): Room {
+  ensureFree(playerId);
+  return addRoom([playerId]);
+}
+
+/** B: 방 들어가기 */
+export function joinRoom(playerId: string, roomId: string): Room {
+  ensureFree(playerId);
+  const room = rooms.get(roomId);
+  if (!room || room.state !== 'waiting') throw new MatchError(404, 'room not found');
+  if (room.playerIds.length >= ROOM_SIZE) throw new MatchError(400, 'room is full');
+  room.playerIds.push(playerId);
+  playerRoom.set(playerId, room.roomId);
+  return room;
+}
+
+/** 준비 / 준비 취소. 정원이 차고 방장 외 모두 준비되면 바로 시작한다. */
+export function setReady(playerId: string, ready: boolean): Room {
+  const room = getMyRoom(playerId);
+  if (room.state !== 'waiting') return room;
+  if (ready) room.ready.add(playerId);
+  else room.ready.delete(playerId);
+  if (room.playerIds.length === ROOM_SIZE && room.playerIds.every((p) => isReady(room, p))) start(room);
+  return room;
+}
+
+/** 방 나가기. 방장이 나가면 방이 없어진다. */
+export function leaveRoom(playerId: string): void {
+  const room = findRoom(playerId);
+  if (!room) return;
+  playerRoom.delete(playerId);
+  if (room.state !== 'waiting') return;
+  if (room.hostId === playerId) return deleteRoom(room);
+  room.playerIds = room.playerIds.filter((p) => p !== playerId);
+  room.ready.delete(playerId);
+}
+
+/** A -> B 초대 */
+export function sendInvite(fromId: string, toId: string): Invite {
+  if (!toId || fromId === toId) throw new MatchError(400, 'invalid target_id');
+  const invite: Invite = { inviteId: randomUUID(), fromId, toId, expiresAt: Date.now() + INVITE_TTL_MS };
+  invites.set(invite.inviteId, invite);
+  return invite;
+}
+
+export function listInvites(playerId: string): Invite[] {
+  return [...invites.values()].filter((i) => i.toId === playerId);
+}
+
+/** B: 초대 수락 -> 두 사람이 들어간 방을 만들고 바로 시작 */
+export function acceptInvite(playerId: string, inviteId: string): Room {
+  const invite = invites.get(inviteId);
+  if (!invite || invite.toId !== playerId) throw new MatchError(404, 'invite not found');
+  invites.delete(inviteId);
+  if (!lastSeen.has(invite.fromId)) throw new MatchError(400, 'inviter is offline');
+  ensureFree(invite.fromId);
+  ensureFree(playerId);
+  const room = addRoom([invite.fromId, playerId]);
+  start(room);
+  return room;
+}
+
+/** 전투 서버용: 시작된 방 조회 */
+export function getStartedRoom(roomId: string): Room {
+  const room = rooms.get(roomId);
+  if (!room || room.state !== 'started') throw new MatchError(404, 'battle not found');
+  return room;
+}
+
+/** 전투가 끝난 방을 지운다 */
+export function finishRoom(room: Room): void {
+  deleteRoom(room);
+}
+
+export function isReady(room: Room, playerId: string): boolean {
+  return room.state === 'started' || playerId === room.hostId || room.ready.has(playerId);
+}
+
+function findRoom(playerId: string): Room | undefined {
+  const roomId = playerRoom.get(playerId);
+  return roomId ? rooms.get(roomId) : undefined;
+}
+
+/** 대기 중인 방에 있으면 실패. 이미 시작된 방에 있으면 그 방에서 빠진다. */
+function ensureFree(playerId: string): void {
+  const room = findRoom(playerId);
+  if (room?.state === 'waiting') throw new MatchError(400, 'already in a room');
+  playerRoom.delete(playerId);
+}
+
+function addRoom(playerIds: string[]): Room {
+  const room: Room = {
+    roomId: randomUUID(),
+    hostId: playerIds[0],
+    playerIds,
+    ready: new Set(),
+    state: 'waiting',
+    seed: 0,
+    startedAt: 0,
+  };
+  rooms.set(room.roomId, room);
+  for (const p of playerIds) playerRoom.set(p, room.roomId);
+  return room;
+}
+
+function deleteRoom(room: Room): void {
+  rooms.delete(room.roomId);
+  for (const p of room.playerIds) if (playerRoom.get(p) === room.roomId) playerRoom.delete(p);
+}
+
+// 시드는 방이 시작될 때 한 번만 만든다. 맵 생성에 쓰고, 전투 서버에는 내부 API로 전달한다.
+// TODO: 맵 형식이 정해지면 여기서 시드로 맵을 생성
+function start(room: Room): void {
+  room.state = 'started';
+  room.seed = randomInt(1, 2 ** 32);
+  room.startedAt = Date.now();
+}

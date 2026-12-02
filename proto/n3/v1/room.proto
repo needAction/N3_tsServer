@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+enum RoomState {
+  ROOM_STATE_UNSPECIFIED = 0;
+  ROOM_STATE_WAITING = 1; // 인원 모집 / 준비 대기
+  ROOM_STATE_STARTED = 2; // 게임 시작 (seed 확정)
+}
+
+message RoomMember {
+  string player_id = 1;
+  bool ready = 2; // 방장은 항상 true
+}
+
+// 방 정보 (클라이언트용). 시드는 클라이언트에 주지 않는다 (전투 동기화 서버만 내부 API로 받음).
+message Room {
+  reserved 5; // 예전 seed 필드
+  string room_id = 1;
+  string host_id = 2;
+  repeated RoomMember members = 3;
+  RoomState state = 4;
+  // TODO: 맵 정보 (형식은 기획 확정 후 추가. 시드로 생성한 결과를 담는다)
+}
+
+message Invite {
+  string invite_id = 1;
+  string from_id = 2;
+  string to_id = 3;
+}
+
+// player_id 만 필요한 요청 (/rooms/create, /rooms/mine, /rooms/leave, /invites/list)
+message PlayerRequest {
+  string player_id = 1;
+}
+
+message JoinRoomRequest {
+  string player_id = 1;
+  string room_id = 2;
+}
+
+message SetReadyRequest {
+  string player_id = 1;
+  bool ready = 2;
+}
+
+message InviteRequest {
+  string player_id = 1;
+  string target_id = 2;
+}
+
+message AcceptInviteRequest {
+  string player_id = 1;
+  string invite_id = 2;
+}
+
+message RoomList {
+  repeated Room rooms = 1;
+}
+
+message InviteList {
+  repeated Invite invites = 1;
+}

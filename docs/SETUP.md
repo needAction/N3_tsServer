@@ -170,6 +170,7 @@ docker compose -f docker-compose.prod.yml logs -f server                        
 | `PORT` | 전체 | `3000` | HTTP 서버 포트 |
 | `MONGO_URI` | 로컬 | `mongodb://localhost:27017` | MongoDB 접속 주소 (Docker에서는 compose가 자동 설정) |
 | `MONGO_DB` | 전체 | `n3` | 데이터베이스 이름 |
+| `INTERNAL_API_KEY` | 전체 | 로컬 `dev-internal-key` / 클라우드 없음 (필수) | 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API가 모두 거부됨 |
 | `SERVER_IMAGE` | 클라우드 | 없음 (필수) | 실행할 서버 이미지 주소 |
 | `MONGO_USER` | 클라우드 | 없음 (필수) | MongoDB 관리자 아이디 |
 | `MONGO_PASSWORD` | 클라우드 | 없음 (필수) | MongoDB 관리자 비밀번호 (영문/숫자 권장) |

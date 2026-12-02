@@ -17,21 +17,36 @@ N3/                     ← 공통 상위 폴더
 └─ N3_Protocol/         ← Protobuf 공용 라이브러리 (필요해지면 분리)
 ```
 
+세 프로그램은 **각각 독립적으로** 실행되고, 정해진 API로만 통신합니다.
+
 | 프로젝트 | 역할 | 통신 |
 | --- | --- | --- |
-| N3_Server | 로그인·접속, 매칭 대기열, 매칭 결과로 전투 서버 배정 | HTTP + Protobuf |
-| N3_BattleServer | 전투, 유저 행동, 전투 과정·결과 실시간 동기화 | Mirror + Protobuf |
-| N3_Client | 게임 클라이언트 | 위 두 서버에 접속 |
+| N3_Server (메인 서버) | 접속, 방/초대 매칭, **랜덤 시드 생성**, 맵 생성, 전투 결과 저장 | HTTP + Protobuf |
+| N3_BattleServer (전투 동기화 서버) | **전투 계산 전부** (서버 권한), 실시간 상태 동기화, 결과 보고 | Mirror (클라이언트) / HTTP 내부 API (메인 서버) |
+| N3_Client | 입력 전송, 받은 상태 표시 (전투 계산 안 함) | 위 두 서버에 접속 |
 
-### 접속 흐름
+### 서버 구조의 핵심
 
 ```text
-1. Client ──HTTP──▶ N3_Server        접속 / 로그인
-2. Client ──HTTP──▶ N3_Server        매칭 요청
-3. N3_Server                         매칭 성사 → 전투 서버 배정
-4. Client ◀─HTTP── N3_Server         전투 서버 주소 + 입장 정보 전달
-5. Client ──Mirror─▶ N3_BattleServer 전투 접속 및 실시간 동기화
+               ① 방 만들기 / 입장 / 준비, 초대 / 수락 (HTTP)
+  N3_Client ───────────────────────────────────────────▶ N3_Server
+      │       ② 방 시작: room_id, 맵 정보 (시드 없음)         │  시드 생성 → 맵 생성
+      │     ◀─────────────────────────────────────────────    │
+      │                                                       │
+      │ ③ room_id 로 접속 (Mirror)                            │
+      ▼                                                       │
+  N3_BattleServer ── ④ POST /internal/battles/setup ────────▶ │  참가자 명단 + 시드
+      │          ◀────────────────────────────────────────── │
+      │ ⑤ 전투 계산 + 실시간 동기화 (클라이언트에는 상태/결과만)  │
+      │                                                       │
+      └──────────── ⑥ POST /internal/battles/result ────────▶ │  MongoDB 에 결과 저장
 ```
+
+1. **시드는 메인 서버만 만든다.** 방이 시작될 때 한 번 만들어 맵 생성에 쓴다.
+2. **시드는 클라이언트에 주지 않는다.** 클라이언트는 맵 *결과*만 받는다. 시드를 알면 전투 난수를 예측하는 치트가 가능하고, 언어(C#/TS)마다 난수 구현이 달라 결과가 어긋날 위험도 있다.
+3. **전투 계산은 전투 동기화 서버만 한다.** 클라이언트는 입력을 보내고 상태를 받아 그린다.
+4. **서버 사이 통신은 내부 API로만 한다.** 전투 서버가 필요할 때 메인 서버를 호출하고(`x-internal-key` 인증), 메인 서버는 전투 서버의 주소나 상태를 몰라도 된다.
+5. **최종 결과의 저장은 메인 서버가 한다.** 전투 서버는 결과를 보고만 하고 DB를 직접 다루지 않는다.
 
 ### 데이터 포맷: Google Protocol Buffers
 
@@ -80,26 +95,67 @@ N3/                     ← 공통 상위 폴더
 
 ## HTTP API
 
-| 메서드 | 경로 | 응답 메시지 | 설명 |
+| 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
 | --- | --- | --- | --- |
-| GET | `/health` | `n3.v1.HealthResponse` | 서버 상태 확인 |
+| GET | `/health` | → `HealthResponse` | 서버 상태 확인 |
+| GET | `/rooms` | → `RoomList` | 입장 가능한 방 목록 |
+| POST | `/rooms/create` | `PlayerRequest` → `Room` | 방 만들기 (만든 사람이 방장) |
+| POST | `/rooms/join` | `JoinRoomRequest` → `Room` | 방 입장 |
+| POST | `/rooms/ready` | `SetReadyRequest` → `Room` | 준비 / 준비 취소. 방이 차고 방장 외 모두 준비되면 바로 시작 |
+| POST | `/rooms/mine` | `PlayerRequest` → `Room` | 내 방 상태 (폴링용) |
+| POST | `/rooms/leave` | `PlayerRequest` → 204 | 방 나가기. 방장이 나가면 방 삭제 |
+| POST | `/invites` | `InviteRequest` → `Invite` | 초대 보내기 (30초 후 만료) |
+| POST | `/invites/list` | `PlayerRequest` → `InviteList` | 받은 초대 목록 (폴링용) |
+| POST | `/invites/accept` | `AcceptInviteRequest` → `Room` | 초대 수락. 두 사람의 방이 만들어지고 바로 시작 |
 
-- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드와 함께 돌려줍니다.
-- 접속·매칭 API는 추가 예정입니다.
+- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 404)와 함께 돌려줍니다.
+- 접속(인증) API는 추가 예정입니다. 지금은 `player_id`를 클라이언트가 보낸 값 그대로 믿습니다.
+
+### 매칭 흐름
+
+- **방 매칭**: A `/rooms/create` → B `/rooms` 에서 고른 방에 `/rooms/join` → B `/rooms/ready` → 방이 `ROOM_STATE_STARTED`가 되며 시드 확정
+- **초대 매칭**: A `/invites` → B `/invites/list` 로 확인 → B `/invites/accept` → 바로 `ROOM_STATE_STARTED`
+- 클라이언트는 1~3초마다 `/rooms/mine`(방에 있을 때) 또는 `/invites/list`(로비에 있을 때)를 호출합니다. 15초 넘게 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냅니다.
+- 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준, 재시작 시 초기화).
+
+### 내부 API (전투 동기화 서버 전용)
+
+헤더 `x-internal-key`에 `INTERNAL_API_KEY` 값을 넣어야 합니다. 없거나 틀리면 401.
+
+| 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
+| --- | --- | --- | --- |
+| POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 시작된 방의 참가자 명단과 시드 조회 |
+| POST | `/internal/battles/result` | `BattleResult` → 204 | 전투 결과 보고. MongoDB `battle_results`에 저장하고 방을 정리 |
+
+- 호출 순서는 위 [서버 구조의 핵심](#서버-구조의-핵심) 그림의 ④, ⑥입니다.
+- 시드는 0이 아닌 `uint32`입니다 (`Unity.Mathematics.Random`에 그대로 사용 가능).
+- 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다. 이미 저장된 방에 다시 보내면 404.
+- 시작 후 1시간 안에 결과가 오지 않으면 방을 지웁니다.
 
 ## 폴더 구조
 
 ```text
 N3_Server/
 ├─ proto/                   # Protobuf 정의 원본 (모든 프로젝트 공용)
-│  └─ n3/v1/common.proto
+│  └─ n3/v1/
+│     ├─ common.proto       # 공통 에러, 헬스 체크
+│     ├─ room.proto         # 클라이언트용: 방, 초대
+│     └─ internal.proto     # 전투 서버용: 전투 준비 정보(시드), 전투 결과
 ├─ src/
 │  ├─ index.ts              # 진입점: MongoDB 연결, HTTP 서버 시작, 종료 처리
 │  ├─ config/               # 환경 변수 로드
 │  ├─ db/                   # MongoDB 연결
-│  ├─ http/                 # Fastify 서버, Protobuf 요청/응답 처리, 라우트
+│  ├─ http/
+│  │  ├─ server.ts          # Fastify 서버, 에러 응답
+│  │  ├─ protobuf.ts        # Protobuf 요청/응답 처리
+│  │  └─ routes/
+│  │     ├─ health.ts       # GET /health
+│  │     ├─ rooms.ts        # 클라이언트용 방 / 초대 API
+│  │     └─ internal.ts     # 전투 서버용 내부 API (x-internal-key 인증)
+│  ├─ matchmaking/
+│  │  ├─ rooms.ts           # 방 / 초대 / 접속 상태 관리, 방 시작 시 시드 생성 (메모리)
+│  │  └─ battleResults.ts   # 전투 결과 저장 (MongoDB battle_results)
 │  ├─ session/              # 접속·인증 (예정)
-│  ├─ matchmaking/          # 매치메이킹 (예정)
 │  └─ generated/            # Protobuf TS 코드 (자동 생성, Git 제외)
 ├─ generated/csharp/        # Protobuf C# 코드 (자동 생성, Git 제외)
 ├─ scripts/gen-proto.mjs    # TS + C# 코드 생성 스크립트

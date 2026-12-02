@@ -2,6 +2,8 @@ import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { ErrorCode, ErrorResponseSchema } from '../generated/n3/v1/common_pb.js';
 import { registerProtobufParser, sendProto } from './protobuf.js';
 import { healthRoutes } from './routes/health.js';
+import { internalRoutes } from './routes/internal.js';
+import { roomRoutes } from './routes/rooms.js';
 
 export function buildServer(): FastifyInstance {
   const app = Fastify({ logger: true });
@@ -15,7 +17,7 @@ export function buildServer(): FastifyInstance {
       reply,
       ErrorResponseSchema,
       {
-        code: isClientError ? ErrorCode.BAD_REQUEST : ErrorCode.INTERNAL,
+        code: !isClientError ? ErrorCode.INTERNAL : err.statusCode === 404 ? ErrorCode.NOT_FOUND : ErrorCode.BAD_REQUEST,
         message: isClientError ? err.message : 'internal error',
       },
       err.statusCode ?? 500,
@@ -27,6 +29,8 @@ export function buildServer(): FastifyInstance {
   );
 
   app.register(healthRoutes);
+  app.register(roomRoutes);
+  app.register(internalRoutes, { prefix: '/internal' });
 
   return app;
 }

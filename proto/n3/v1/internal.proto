@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// 내부 API (전투 동기화 서버 <-> 메인 서버) 전용 메시지.
+// 요청 헤더 x-internal-key 에 INTERNAL_API_KEY 값을 넣어야 한다.
+
+// POST /internal/battles/setup 요청
+message BattleSetupRequest {
+  string room_id = 1;
+}
+
+// POST /internal/battles/setup 응답: 전투를 시작하는 데 필요한 정보
+message BattleSetup {
+  string room_id = 1;
+  repeated string player_ids = 2;
+  uint32 seed = 3; // 맵 생성에 쓴 시드. 항상 0이 아님 (Unity.Mathematics.Random 은 0 시드 불가)
+}
+
+// POST /internal/battles/result 요청: 전투 결과 보고 (응답 204)
+message BattleResult {
+  string room_id = 1;
+  repeated string winner_ids = 2; // 비어 있으면 무승부
+}
