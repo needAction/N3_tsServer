@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// 공통 에러 코드
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_BAD_REQUEST = 1;
+  ERROR_CODE_UNAUTHORIZED = 2;
+  ERROR_CODE_NOT_FOUND = 3;
+  ERROR_CODE_INTERNAL = 4;
+}
+
+// 요청 실패 시 응답 본문
+message ErrorResponse {
+  ErrorCode code = 1;
+  string message = 2;
+}
+
+// GET /health 응답
+message HealthResponse {
+  string status = 1;
+  int64 server_time_ms = 2;
+}

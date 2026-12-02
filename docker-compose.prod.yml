@@ -1,0 +1,41 @@
+# 클라우드 배포용
+# 사용: docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+services:
+  server:
+    image: ${SERVER_IMAGE:?SERVER_IMAGE is required}
+    container_name: n3-server
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      MONGO_URI: mongodb://${MONGO_USER:?}:${MONGO_PASSWORD:?}@mongo:27017/?authSource=admin
+      MONGO_DB: ${MONGO_DB:-n3}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  mongo:
+    image: mongo:8.3.17
+    container_name: n3-mongo
+    # 외부에 포트를 열지 않음 (server 컨테이너만 내부 네트워크로 접근)
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+volumes:
+  mongo-data:

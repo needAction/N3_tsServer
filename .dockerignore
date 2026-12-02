@@ -1,0 +1,9 @@
+node_modules
+dist
+generated
+src/generated
+.env
+.env.production
+.git
+.vscode
+*.md

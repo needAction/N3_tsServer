@@ -1,0 +1,33 @@
+{
+  "name": "n3-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "proto": "node scripts/gen-proto.mjs",
+    "proto:ts": "buf lint && buf generate"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "dotenv": "18.0.10",
+    "fastify": "5.12.8",
+    "mongodb": "7.9.1"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.75.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@protobuf-ts/protoc": "2.11.1",
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=26.14.0"
+  },
+  "config": {
+    "protocVersion": "36.2"
+  }
+}

@@ -1,0 +1,9 @@
+version: v2
+inputs:
+  - directory: proto
+plugins:
+  # TypeScript (이 서버용)
+  - local: protoc-gen-es
+    out: src/generated
+    opt: target=ts,import_extension=js
+clean: true

@@ -1,0 +1,6 @@
+# 줄바꿈을 LF로 통일 (Docker / Linux 서버 호환)
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
