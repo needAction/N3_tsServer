@@ -20,6 +20,7 @@ const toRoom = (r: rooms.Room): MessageInitShape<typeof RoomSchema> => ({
   hostId: r.hostId,
   members: r.playerIds.map((playerId) => ({ playerId, ready: rooms.isReady(r, playerId) })),
   state: r.state === 'started' ? RoomState.STARTED : RoomState.WAITING,
+  map: r.map,
 });
 
 const toInvite = (i: rooms.Invite): MessageInitShape<typeof InviteSchema> => ({

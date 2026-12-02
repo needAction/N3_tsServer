@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { generateMap, type MapInfo } from './map.js';
 
 // 메모리 기반 방 / 초대 관리 (서버 1대 기준, 재시작 시 초기화)
 const ROOM_SIZE = 2;
@@ -13,6 +14,7 @@ export interface Room {
   ready: Set<string>;
   state: 'waiting' | 'started';
   seed: number; // 시작 전에는 0
+  map: MapInfo | undefined; // 시작 전에는 없음
   startedAt: number;
 }
 
@@ -162,6 +164,7 @@ function addRoom(playerIds: string[]): Room {
     ready: new Set(),
     state: 'waiting',
     seed: 0,
+    map: undefined,
     startedAt: 0,
   };
   rooms.set(room.roomId, room);
@@ -174,10 +177,11 @@ function deleteRoom(room: Room): void {
   for (const p of room.playerIds) if (playerRoom.get(p) === room.roomId) playerRoom.delete(p);
 }
 
-// 시드는 방이 시작될 때 한 번만 만든다. 맵 생성에 쓰고, 전투 서버에는 내부 API로 전달한다.
-// TODO: 맵 형식이 정해지면 여기서 시드로 맵을 생성
+// 방이 시작될 때 시드를 한 번 만들고 맵을 생성한다. 시드는 이 서버 밖으로 나가지 않는다.
+// 생성된 맵 자체가 클라이언트와 전투 서버에 똑같이 전달된다.
 function start(room: Room): void {
   room.state = 'started';
   room.seed = randomInt(1, 2 ** 32);
+  room.map = generateMap(room.seed);
   room.startedAt = Date.now();
 }

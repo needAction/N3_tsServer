@@ -5,7 +5,7 @@ export interface BattleResultDoc {
   _id: string; // roomId
   playerIds: string[];
   winnerIds: string[]; // 비어 있으면 무승부
-  seed: number;
+  seed: number; // 맵 생성에 쓴 시드 (버그 재현 시 같은 맵을 다시 만들 수 있도록 보관)
   startedAt: Date;
   finishedAt: Date;
 }

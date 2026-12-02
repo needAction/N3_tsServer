@@ -4,10 +4,12 @@ package n3.v1;
 
 option csharp_namespace = "N3.Protocol.V1";
 
+import "n3/v1/map.proto";
+
 enum RoomState {
   ROOM_STATE_UNSPECIFIED = 0;
   ROOM_STATE_WAITING = 1; // 인원 모집 / 준비 대기
-  ROOM_STATE_STARTED = 2; // 게임 시작 (seed 확정)
+  ROOM_STATE_STARTED = 2; // 게임 시작 (맵 확정)
 }
 
 message RoomMember {
@@ -15,14 +17,14 @@ message RoomMember {
   bool ready = 2; // 방장은 항상 true
 }
 
-// 방 정보 (클라이언트용). 시드는 클라이언트에 주지 않는다 (전투 동기화 서버만 내부 API로 받음).
+// 방 정보 (클라이언트용). 시드는 메인 서버 밖으로 나가지 않는다.
 message Room {
   reserved 5; // 예전 seed 필드
   string room_id = 1;
   string host_id = 2;
   repeated RoomMember members = 3;
   RoomState state = 4;
-  // TODO: 맵 정보 (형식은 기획 확정 후 추가. 시드로 생성한 결과를 담는다)
+  MapInfo map = 6; // STARTED 일 때만 값이 있음
 }
 
 message Invite {

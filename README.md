@@ -35,16 +35,16 @@ N3/                     ← 공통 상위 폴더
       │                                                       │
       │ ③ room_id 로 접속 (Mirror)                            │
       ▼                                                       │
-  N3_BattleServer ── ④ POST /internal/battles/setup ────────▶ │  참가자 명단 + 시드
-      │          ◀────────────────────────────────────────── │
+  N3_BattleServer ── ④ POST /internal/battles/setup ────────▶ │  참가자 명단
+      │          ◀────────────────────────────────────────── │  + 맵 정보 (②와 같은 데이터)
       │ ⑤ 전투 계산 + 실시간 동기화 (클라이언트에는 상태/결과만)  │
       │                                                       │
       └──────────── ⑥ POST /internal/battles/result ────────▶ │  MongoDB 에 결과 저장
 ```
 
-1. **시드는 메인 서버만 만든다.** 방이 시작될 때 한 번 만들어 맵 생성에 쓴다.
-2. **시드는 클라이언트에 주지 않는다.** 클라이언트는 맵 *결과*만 받는다. 시드를 알면 전투 난수를 예측하는 치트가 가능하고, 언어(C#/TS)마다 난수 구현이 달라 결과가 어긋날 위험도 있다.
-3. **전투 계산은 전투 동기화 서버만 한다.** 클라이언트는 입력을 보내고 상태를 받아 그린다.
+1. **시드는 메인 서버 안에서 맵 생성에만 쓴다.** 방이 시작될 때 한 번 만들고, 클라이언트에도 전투 서버에도 주지 않는다.
+2. **맵은 메인 서버가 한 번만 생성하고, 생성된 맵 정보 자체를 통지한다.** 클라이언트는 `Room.map`으로, 전투 서버는 내부 API의 `BattleSetup.map`으로 **같은 데이터**를 받는다. 아무도 시드로 맵을 다시 만들지 않는다 (언어(C#/TS)마다 난수 구현이 달라 맵이 어긋날 수 있음).
+3. **전투 계산은 전투 동기화 서버만 한다.** 전투 중 난수도 전투 서버가 자체적으로 만든다. 결과를 동기화하므로 다른 쪽과 난수를 맞출 필요가 없다. 클라이언트는 입력을 보내고 상태를 받아 그린다.
 4. **서버 사이 통신은 내부 API로만 한다.** 전투 서버가 필요할 때 메인 서버를 호출하고(`x-internal-key` 인증), 메인 서버는 전투 서버의 주소나 상태를 몰라도 된다.
 5. **최종 결과의 저장은 메인 서버가 한다.** 전투 서버는 결과를 보고만 하고 DB를 직접 다루지 않는다.
 
@@ -113,7 +113,7 @@ N3/                     ← 공통 상위 폴더
 
 ### 매칭 흐름
 
-- **방 매칭**: A `/rooms/create` → B `/rooms` 에서 고른 방에 `/rooms/join` → B `/rooms/ready` → 방이 `ROOM_STATE_STARTED`가 되며 시드 확정
+- **방 매칭**: A `/rooms/create` → B `/rooms` 에서 고른 방에 `/rooms/join` → B `/rooms/ready` → 방이 `ROOM_STATE_STARTED`가 되며 맵 확정
 - **초대 매칭**: A `/invites` → B `/invites/list` 로 확인 → B `/invites/accept` → 바로 `ROOM_STATE_STARTED`
 - 클라이언트는 1~3초마다 `/rooms/mine`(방에 있을 때) 또는 `/invites/list`(로비에 있을 때)를 호출합니다. 15초 넘게 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냅니다.
 - 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준, 재시작 시 초기화).
@@ -124,11 +124,11 @@ N3/                     ← 공통 상위 폴더
 
 | 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
 | --- | --- | --- | --- |
-| POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 시작된 방의 참가자 명단과 시드 조회 |
+| POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 시작된 방의 참가자 명단, 맵 정보 조회 |
 | POST | `/internal/battles/result` | `BattleResult` → 204 | 전투 결과 보고. MongoDB `battle_results`에 저장하고 방을 정리 |
 
 - 호출 순서는 위 [서버 구조의 핵심](#서버-구조의-핵심) 그림의 ④, ⑥입니다.
-- 시드는 0이 아닌 `uint32`입니다 (`Unity.Mathematics.Random`에 그대로 사용 가능).
+- 맵 생성에 쓴 시드는 `battle_results`에만 저장됩니다 (버그 재현 시 같은 맵을 다시 만들기 위함).
 - 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다. 이미 저장된 방에 다시 보내면 404.
 - 시작 후 1시간 안에 결과가 오지 않으면 방을 지웁니다.
 
@@ -139,8 +139,9 @@ N3_Server/
 ├─ proto/                   # Protobuf 정의 원본 (모든 프로젝트 공용)
 │  └─ n3/v1/
 │     ├─ common.proto       # 공통 에러, 헬스 체크
+│     ├─ map.proto          # 맵 정보 (클라이언트, 전투 서버 공용. 형식은 기획 후 확정)
 │     ├─ room.proto         # 클라이언트용: 방, 초대
-│     └─ internal.proto     # 전투 서버용: 전투 준비 정보(시드), 전투 결과
+│     └─ internal.proto     # 전투 서버용: 전투 준비 정보(참가자, 맵), 전투 결과
 ├─ src/
 │  ├─ index.ts              # 진입점: MongoDB 연결, HTTP 서버 시작, 종료 처리
 │  ├─ config/               # 환경 변수 로드
@@ -153,7 +154,8 @@ N3_Server/
 │  │     ├─ rooms.ts        # 클라이언트용 방 / 초대 API
 │  │     └─ internal.ts     # 전투 서버용 내부 API (x-internal-key 인증)
 │  ├─ matchmaking/
-│  │  ├─ rooms.ts           # 방 / 초대 / 접속 상태 관리, 방 시작 시 시드 생성 (메모리)
+│  │  ├─ rooms.ts           # 방 / 초대 / 접속 상태 관리, 방 시작 시 시드·맵 생성 (메모리)
+│  │  ├─ map.ts             # 시드로 맵 생성 (형식은 기획 후 구현)
 │  │  └─ battleResults.ts   # 전투 결과 저장 (MongoDB battle_results)
 │  ├─ session/              # 접속·인증 (예정)
 │  └─ generated/            # Protobuf TS 코드 (자동 생성, Git 제외)

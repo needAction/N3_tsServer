@@ -22,11 +22,15 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  // 전투 시작 시: 참가자 명단과 시드 조회
+  // 전투 시작 시: 참가자 명단과 맵 정보 조회
   app.post('/battles/setup', async (req, reply) => {
     const { roomId } = decodeBody(BattleSetupRequestSchema, req.body);
     const room = getStartedRoom(roomId);
-    return sendProto(reply, BattleSetupSchema, { roomId: room.roomId, playerIds: room.playerIds, seed: room.seed });
+    return sendProto(reply, BattleSetupSchema, {
+      roomId: room.roomId,
+      playerIds: room.playerIds,
+      map: room.map, // 클라이언트가 받은 것과 같은 맵
+    });
   });
 
   // 전투 종료 시: 결과 보고
