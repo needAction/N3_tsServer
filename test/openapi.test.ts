@@ -1,0 +1,104 @@
+// /docs (Swagger UI) 와 생성된 OpenAPI 문서 확인. DB 불필요.
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+
+process.env.INTERNAL_API_KEY ??= 'test-internal-key';
+
+const { buildServer } = await import('../src/http/server.js');
+const { DOCUMENTED_ROUTES } = await import('../src/http/openapi.js');
+
+type Op = {
+  description?: string;
+  requestBody?: { content: Record<string, { schema: { $ref: string } }> };
+  responses: Record<string, { description: string; content?: Record<string, { schema: { $ref: string } }> }>;
+  security?: Record<string, string[]>[];
+};
+type Doc = {
+  paths: Record<string, Record<string, Op>>;
+  components: { schemas: Record<string, { properties?: Record<string, unknown> }>; securitySchemes: Record<string, Record<string, string>> };
+};
+
+const app = buildServer({ docs: true });
+app.log.level = 'silent';
+// 플러그인은 ready() 때 로드되므로 여기서 건 훅이 모든 라우트 등록을 본다
+const registered: string[] = [];
+app.addHook('onRoute', (r) => {
+  for (const m of [r.method].flat()) if (m !== 'HEAD' && !r.url.startsWith('/docs')) registered.push(`${m} ${r.url}`);
+});
+let doc: Doc;
+
+before(async () => {
+  await app.ready();
+  const res = await app.inject({ method: 'GET', url: '/docs/json' });
+  assert.equal(res.statusCode, 200);
+  doc = res.json();
+});
+after(() => app.close());
+
+describe('Swagger UI / OpenAPI', () => {
+  test('/docs 에서 Swagger UI 가 열린다', async () => {
+    const res = await app.inject({ method: 'GET', url: '/docs' });
+    const page = res.statusCode === 302 ? await app.inject({ method: 'GET', url: res.headers.location as string }) : res;
+    assert.equal(page.statusCode, 200);
+    assert.match(String(page.headers['content-type']), /text\/html/);
+    assert.match(page.body, /swagger-ui/i);
+  });
+
+  test('/rooms/start: protobuf 요청·응답, 403/409 포함', () => {
+    const op = doc.paths['/rooms/start'].post;
+    assert.deepEqual(Object.keys(op.requestBody!.content), ['application/x-protobuf']);
+    assert.equal(op.requestBody!.content['application/x-protobuf'].schema.$ref, '#/components/schemas/n3.v1.PlayerRequest');
+    assert.equal(op.responses['200'].content!['application/x-protobuf'].schema.$ref, '#/components/schemas/n3.v1.Room');
+    for (const code of ['400', '403', '404', '409']) {
+      assert.equal(op.responses[code].content!['application/x-protobuf'].schema.$ref, '#/components/schemas/n3.v1.ErrorResponse');
+    }
+    assert.match(op.description!, /0a 05 61 6c 69 63 65/); // PlayerRequest{player_id:"alice"} 바이너리
+  });
+
+  test('Room 스키마가 .proto 필드(can_start 포함)를 그대로 보여 준다', () => {
+    const fields = Object.keys(doc.components.schemas['n3.v1.Room'].properties!);
+    assert.deepEqual(fields, ['room_id', 'host_id', 'members', 'state', 'map', 'can_start']);
+  });
+
+  test('204 응답은 본문이 없다', () => {
+    for (const [path, method] of [['/rooms/leave', 'post'], ['/internal/battles/result', 'post']]) {
+      const res = doc.paths[path][method].responses;
+      assert.ok(res['204'], path);
+      assert.equal(res['204'].content, undefined, path);
+      assert.equal(res['200'], undefined, path);
+    }
+  });
+
+  test('내부 API 는 x-internal-key 헤더 인증으로 표시되고 키 값은 노출하지 않는다', () => {
+    assert.deepEqual(doc.components.securitySchemes.internalKey, {
+      type: 'apiKey',
+      in: 'header',
+      name: 'x-internal-key',
+      description: doc.components.securitySchemes.internalKey.description,
+    });
+    for (const path of ['/internal/battles/setup', '/internal/battles/result']) {
+      const op = doc.paths[path].post;
+      assert.deepEqual(op.security, [{ internalKey: [] }]);
+      assert.ok(op.responses['401']);
+    }
+    const raw = JSON.stringify(doc);
+    assert.ok(!raw.includes('test-internal-key') && !raw.includes('dev-internal-key'));
+  });
+
+  test('문서의 경로 목록 = 실제 라우트 (/docs 제외)', () => {
+    const actual = [...registered].sort();
+    assert.equal(actual.length, 13);
+    const documented = DOCUMENTED_ROUTES.map((r) => `${r.method} ${r.path}`).sort();
+    assert.deepEqual(documented, actual);
+    for (const r of DOCUMENTED_ROUTES) assert.ok(doc.paths[r.path][r.method.toLowerCase()], `${r.method} ${r.path}`);
+  });
+});
+
+test('docs: false 이면 /docs, /docs/json 이 없다', async () => {
+  const prod = buildServer({ docs: false });
+  prod.log.level = 'silent';
+  await prod.ready();
+  assert.equal((await prod.inject({ method: 'GET', url: '/docs' })).statusCode, 404);
+  assert.equal((await prod.inject({ method: 'GET', url: '/docs/json' })).statusCode, 404);
+  await prod.close();
+});

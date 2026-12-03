@@ -64,6 +64,7 @@ N3/                     ← 공통 상위 폴더
 | Node.js | 26.14.0 (LTS) |
 | TypeScript | 7.0.2 |
 | Fastify (HTTP 서버) | 5.12.8 |
+| @fastify/swagger / @fastify/swagger-ui (API 문서) | 9.9.5 / 6.1.5 |
 | MongoDB Server | 8.3.17 |
 | mongodb (드라이버) | 7.9.1 |
 | @bufbuild/protobuf (TS Protobuf 런타임) | 2.17.0 |
@@ -95,6 +96,24 @@ N3/                     ← 공통 상위 폴더
 | `npm run proto:ts` | TS 코드만 생성 (Docker 빌드에서 사용) |
 
 ## HTTP API
+
+### API 문서 (Swagger UI)
+
+- 개발 서버(`npm run dev`, 로컬 Docker)에서 <http://localhost:3000/docs> 로 엽니다. OpenAPI JSON 은 `/docs/json`.
+- 운영(`NODE_ENV=production`)에서는 기본으로 꺼져 있습니다. `DOCS_ENABLED=true/false`로 바꿀 수 있습니다.
+- 문서는 [src/http/openapi.ts](src/http/openapi.ts)에서 만듭니다. 메시지 스키마는 `.proto`에서 생성된 디스크립터로 자동으로 만들고, 경로별 상태 코드·설명만 직접 관리합니다. 라우트를 추가하면 여기도 추가해야 하며, 빠지면 `npm test`가 실패합니다.
+- 본문이 protobuf 바이너리라서 Swagger UI 의 **Try it out 은 GET 만** 됩니다. POST 는 각 API 설명에 있는 바이너리(hex) 예시나 아래 명령을 저장소 루트에서 실행합니다.
+
+```bash
+echo 'player_id: "alice"' \
+  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \
+  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/create \
+  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto
+```
+
+`npx protoc`는 이 저장소의 `@protobuf-ts/protoc`를 씁니다. 저장소 밖에서 실행하면 npm 의 다른 `protoc` 패키지를 내려받으므로 반드시 루트에서 실행합니다.
+
+### 목록
 
 | 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
 | --- | --- | --- | --- |
@@ -156,6 +175,7 @@ N3_Server/
 │  ├─ http/
 │  │  ├─ server.ts          # Fastify 서버, 에러 응답
 │  │  ├─ protobuf.ts        # Protobuf 요청/응답 처리
+│  │  ├─ openapi.ts         # /docs 용 OpenAPI 문서 (개발용)
 │  │  └─ routes/
 │  │     ├─ health.ts       # GET /health
 │  │     ├─ rooms.ts        # 클라이언트용 방 / 초대 API

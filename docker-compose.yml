@@ -9,6 +9,7 @@ services:
       MONGO_URI: mongodb://mongo:27017
       MONGO_DB: ${MONGO_DB:-n3}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-internal-key}
+      DOCS_ENABLED: ${DOCS_ENABLED:-true} # 이미지는 NODE_ENV=production 이라 로컬 Docker 에서만 /docs 를 켠다
     depends_on:
       mongo:
         condition: service_healthy

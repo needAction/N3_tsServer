@@ -1,0 +1,390 @@
+// 개발용 OpenAPI 문서. 라우트 스키마 대신 여기서 정적으로 만든다.
+// - 메시지 스키마는 생성된 protobuf 디스크립터에서 뽑으므로 .proto 와 어긋나지 않는다.
+// - 경로별 상태 코드와 설명만 손으로 관리한다. 라우트를 추가하면 OPERATIONS 에도 추가해야 한다 (test/openapi.test.ts 가 확인).
+import type { StaticDocumentSpec } from '@fastify/swagger';
+import { create, ScalarType, toBinary, type DescEnum, type DescField, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+import { ErrorResponseSchema, HealthResponseSchema } from '../generated/n3/v1/common_pb.js';
+import { BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../generated/n3/v1/internal_pb.js';
+import {
+  AcceptInviteRequestSchema,
+  InviteListSchema,
+  InviteRequestSchema,
+  InviteSchema,
+  JoinRoomRequestSchema,
+  PlayerRequestSchema,
+  RoomListSchema,
+  RoomSchema,
+  SetReadyRequestSchema,
+} from '../generated/n3/v1/room_pb.js';
+import { PROTOBUF_CONTENT_TYPE } from './protobuf.js';
+
+export const DOCS_PREFIX = '/docs';
+const INTERNAL_KEY_HEADER = 'x-internal-key';
+
+type Json = Record<string, unknown>;
+
+interface Operation {
+  method: 'get' | 'post';
+  path: string;
+  tag: 'health' | 'rooms' | 'invites' | 'internal';
+  summary: string;
+  description?: string;
+  request?: { schema: DescMessage; example: Json };
+  /** 200 응답 메시지. 없으면 204 (본문 없음) */
+  response?: DescMessage;
+  /** 실패 상태 코드 -> 발생 조건. 응답 본문은 항상 n3.v1.ErrorResponse */
+  errors: Partial<Record<400 | 401 | 403 | 404 | 409, string>>;
+}
+
+const PLAYER_ID_REQUIRED = 'player_id 가 비어 있음';
+
+const OPERATIONS: Operation[] = [
+  {
+    method: 'get',
+    path: '/health',
+    tag: 'health',
+    summary: '서버 상태 확인',
+    response: HealthResponseSchema,
+    errors: {},
+  },
+  {
+    method: 'get',
+    path: '/rooms',
+    tag: 'rooms',
+    summary: '입장 가능한 방 목록 (WAITING, 정원 미달)',
+    response: RoomListSchema,
+    errors: {},
+  },
+  {
+    method: 'post',
+    path: '/rooms/create',
+    tag: 'rooms',
+    summary: '방 만들기 (만든 사람이 방장)',
+    request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
+    response: RoomSchema,
+    errors: { 400: `${PLAYER_ID_REQUIRED} / 이미 대기 중인 방에 있음` },
+  },
+  {
+    method: 'post',
+    path: '/rooms/join',
+    tag: 'rooms',
+    summary: '방 입장 (입장 유저는 미준비 상태)',
+    request: { schema: JoinRoomRequestSchema, example: { playerId: 'bob', roomId: 'ROOM_ID' } },
+    response: RoomSchema,
+    errors: { 400: `${PLAYER_ID_REQUIRED} / 이미 대기 중인 방에 있음 / 방이 가득 참`, 404: '방이 없거나 이미 시작됨' },
+  },
+  {
+    method: 'post',
+    path: '/rooms/ready',
+    tag: 'rooms',
+    summary: '입장 유저의 준비 / 준비 취소',
+    description:
+      '준비 상태만 바꾸며 방은 WAITING 을 유지한다. 준비하면 응답의 `can_start` 가 true 가 된다. ' +
+      '방장은 준비 요청을 보내지 않는다. 시작된 방에 보내면 변경 없이 방을 돌려준다.',
+    request: { schema: SetReadyRequestSchema, example: { playerId: 'bob', ready: true } },
+    response: RoomSchema,
+    errors: { 400: `${PLAYER_ID_REQUIRED} / 방장이 요청함`, 404: '방에 있지 않음' },
+  },
+  {
+    method: 'post',
+    path: '/rooms/start',
+    tag: 'rooms',
+    summary: '방장 전용 게임 시작',
+    description:
+      '서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 STARTED 로 바꾸고 맵을 한 번 생성한다. ' +
+      '이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). ' +
+      '이후 흐름은 기존과 같다: 전투 서버가 `/internal/battles/setup` 으로 같은 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.',
+    request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
+    response: RoomSchema,
+    errors: {
+      400: PLAYER_ID_REQUIRED,
+      403: '방장이 아님 (입장 유저의 시작 요청)',
+      404: '방에 있지 않음',
+      409: '정원 미달 (방장 혼자) / 입장 유저가 준비하지 않음 (미준비, 준비 취소, 퇴장 직후)',
+    },
+  },
+  {
+    method: 'post',
+    path: '/rooms/mine',
+    tag: 'rooms',
+    summary: '내 방 상태 (1~3초 폴링용)',
+    description: 'Unity 는 이 응답의 `state`, `can_start`, `map` 으로 화면을 갱신한다.',
+    request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
+    response: RoomSchema,
+    errors: { 400: PLAYER_ID_REQUIRED, 404: '방에 있지 않음' },
+  },
+  {
+    method: 'post',
+    path: '/rooms/leave',
+    tag: 'rooms',
+    summary: '방 나가기. 방장이 나가면 방 삭제',
+    description: '방에 없어도 204.',
+    request: { schema: PlayerRequestSchema, example: { playerId: 'bob' } },
+    errors: { 400: PLAYER_ID_REQUIRED },
+  },
+  {
+    method: 'post',
+    path: '/invites',
+    tag: 'invites',
+    summary: '초대 보내기 (30초 후 만료)',
+    request: { schema: InviteRequestSchema, example: { playerId: 'alice', targetId: 'bob' } },
+    response: InviteSchema,
+    errors: { 400: `${PLAYER_ID_REQUIRED} / target_id 가 비었거나 자기 자신` },
+  },
+  {
+    method: 'post',
+    path: '/invites/list',
+    tag: 'invites',
+    summary: '받은 초대 목록 (로비 폴링용)',
+    request: { schema: PlayerRequestSchema, example: { playerId: 'bob' } },
+    response: InviteListSchema,
+    errors: { 400: PLAYER_ID_REQUIRED },
+  },
+  {
+    method: 'post',
+    path: '/invites/accept',
+    tag: 'invites',
+    summary: '초대 수락. 두 사람의 방이 만들어지고 바로 시작',
+    request: { schema: AcceptInviteRequestSchema, example: { playerId: 'bob', inviteId: 'INVITE_ID' } },
+    response: RoomSchema,
+    errors: { 400: `${PLAYER_ID_REQUIRED} / 초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음`, 404: '초대가 없거나 만료됨' },
+  },
+  {
+    method: 'post',
+    path: '/internal/battles/setup',
+    tag: 'internal',
+    summary: '[전투 서버] 참가자 명단과 맵 조회',
+    request: { schema: BattleSetupRequestSchema, example: { roomId: 'ROOM_ID' } },
+    response: BattleSetupSchema,
+    errors: { 401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림`, 404: '시작된 방이 없음' },
+  },
+  {
+    method: 'post',
+    path: '/internal/battles/result',
+    tag: 'internal',
+    summary: '[전투 서버] 전투 결과 보고',
+    description: '방마다 한 건만 저장된다. 같은 결과(승자 집합이 같음)를 다시 보내면 204.',
+    request: { schema: BattleResultSchema, example: { roomId: 'ROOM_ID', winnerIds: ['alice'] } },
+    errors: {
+      400: '승자가 방 참가자가 아님',
+      401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림`,
+      404: '시작된 방도 저장된 결과도 없음',
+      409: '이미 다른 결과가 저장됨',
+    },
+  },
+];
+
+/** OpenAPI 문서에 들어간 (method, path) 목록. 테스트에서 실제 라우트와 비교한다. */
+export const DOCUMENTED_ROUTES = OPERATIONS.map((o) => ({ method: o.method.toUpperCase(), path: o.path }));
+
+// ---- protobuf 디스크립터 -> OpenAPI 스키마 ----
+
+const ref = (typeName: string) => ({ $ref: `#/components/schemas/${typeName}` });
+
+function scalarSchema(t: ScalarType): Json {
+  switch (t) {
+    case ScalarType.STRING:
+      return { type: 'string' };
+    case ScalarType.BOOL:
+      return { type: 'boolean' };
+    case ScalarType.BYTES:
+      return { type: 'string', format: 'byte' };
+    case ScalarType.DOUBLE:
+    case ScalarType.FLOAT:
+      return { type: 'number' };
+    case ScalarType.INT64:
+    case ScalarType.UINT64:
+    case ScalarType.SINT64:
+    case ScalarType.FIXED64:
+    case ScalarType.SFIXED64:
+      return { type: 'integer', format: 'int64' };
+    default:
+      return { type: 'integer', format: 'int32' };
+  }
+}
+
+function enumSchema(e: DescEnum): Json {
+  return {
+    type: 'string',
+    enum: e.values.map((v) => v.name),
+    description: `enum ${e.typeName}: ${e.values.map((v) => `${v.name}=${v.number}`).join(', ')}`,
+  };
+}
+
+function fieldSchema(f: DescField, collect: (d: DescMessage | DescEnum) => void): Json {
+  const item = (kind: 'scalar' | 'enum' | 'message', scalar?: ScalarType, en?: DescEnum, msg?: DescMessage): Json => {
+    if (kind === 'enum') return (collect(en!), ref(en!.typeName));
+    if (kind === 'message') return (collect(msg!), ref(msg!.typeName));
+    return scalarSchema(scalar!);
+  };
+  switch (f.fieldKind) {
+    case 'scalar':
+      return item('scalar', f.scalar);
+    case 'enum':
+      return item('enum', undefined, f.enum);
+    case 'message':
+      return item('message', undefined, undefined, f.message);
+    case 'list':
+      return { type: 'array', items: item(f.listKind, f.scalar, f.enum, f.message) };
+    case 'map':
+      return { type: 'object', additionalProperties: item(f.mapKind, f.scalar, f.enum, f.message) };
+  }
+}
+
+/** 디스크립터마다 components.schemas 항목을 만든다 (중첩 메시지·enum 포함) */
+function buildSchemas(roots: DescMessage[]): Record<string, Json> {
+  const schemas: Record<string, Json> = {};
+  const collect = (d: DescMessage | DescEnum): void => {
+    if (schemas[d.typeName]) return;
+    if (d.kind === 'enum') {
+      schemas[d.typeName] = enumSchema(d);
+      return;
+    }
+    schemas[d.typeName] = {}; // 순환 참조 대비 자리 확보
+    const properties: Record<string, Json> = {};
+    for (const f of d.fields) {
+      // $ref 옆에 설명을 둘 수 없으므로 allOf 로 감싼다
+      const s = fieldSchema(f, collect);
+      const note = `field ${f.number}`;
+      properties[f.name] = '$ref' in s ? { allOf: [s], description: note } : { ...s, description: note };
+    }
+    schemas[d.typeName] = {
+      type: 'object',
+      description: `protobuf message \`${d.typeName}\` (proto/${d.file.name}.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.`,
+      properties,
+      'x-protobuf-message': d.typeName,
+    };
+  };
+  roots.forEach(collect);
+  return schemas;
+}
+
+// ---- 바이너리 요청 예시 ----
+
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex').replace(/(..)(?!$)/g, '$1 ');
+
+/** 평평한 요청 메시지(문자열·bool·반복 문자열)를 protobuf 텍스트 형식으로 */
+function textFormat(schema: DescMessage, example: Json): string {
+  return schema.fields
+    .flatMap((f) => {
+      const v = example[f.localName];
+      const values = Array.isArray(v) ? v : v === undefined ? [] : [v];
+      return values.map((x) => `${f.name}: ${typeof x === 'string' ? JSON.stringify(x) : String(x)}`);
+    })
+    .join(' ');
+}
+
+function requestExample(op: Operation, schema: DescMessage, example: Json): string {
+  const bytes = toBinary(schema, create(schema, example as MessageInitShape<typeof schema>));
+  const file = `${schema.file.name}.proto`;
+  const header = op.tag === 'internal' ? ` -H '${INTERNAL_KEY_HEADER}: <INTERNAL_API_KEY>'` : '';
+  const decode = op.response
+    ? ` \\\n  | npx protoc -I proto --decode=${op.response.typeName} ${op.response.file.name}.proto`
+    : '';
+  return [
+    `**요청 예시** \`${schema.typeName} { ${textFormat(schema, example)} }\``,
+    '',
+    `바이너리(hex, ${bytes.length} bytes): \`${hex(bytes) || '(빈 본문)'}\``,
+    '',
+    '```sh',
+    `echo '${textFormat(schema, example)}' \\`,
+    `  | npx protoc -I proto --encode=${schema.typeName} ${file} \\`,
+    `  | curl -sS --data-binary @- -H 'content-type: ${PROTOBUF_CONTENT_TYPE}'${header} http://localhost:3000${op.path}${decode}`,
+    '```',
+  ].join('\n');
+}
+
+// ---- 문서 ----
+
+const ERROR_TEXT: Record<number, string> = {
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  409: 'Conflict',
+};
+
+const protobufContent = (d: DescMessage) => ({ [PROTOBUF_CONTENT_TYPE]: { schema: ref(d.typeName) } });
+
+const API_DESCRIPTION = `
+N3 메인 서버 API (개발용 문서).
+
+### 형식
+- 모든 요청·응답 본문은 **\`${PROTOBUF_CONTENT_TYPE}\`** (protobuf 바이너리)입니다. JSON 이 아닙니다.
+- 아래 스키마는 \`.proto\` 메시지 구조를 보여 주기 위한 것이며, 필드명은 \`.proto\` 의 필드명, \`field N\` 은 필드 번호입니다.
+  enum 은 바이너리에서 숫자로 전송됩니다.
+- 실패 응답은 HTTP 상태 코드와 함께 \`n3.v1.ErrorResponse\` 를 돌려줍니다. 204 는 본문이 없습니다.
+- 요청 본문이 올바른 protobuf 가 아니면 현재 500 (\`internal error\`) 이 반환됩니다.
+
+### Swagger UI 제약
+Swagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).
+POST 는 각 API 설명의 바이너리 예시를 쓰세요. \`npx protoc\` 는 이 저장소의 devDependency 이며 저장소 루트에서 실행합니다.
+
+### 내부 API
+\`/internal/*\` 는 전투 동기화 서버 전용이며 \`${INTERNAL_KEY_HEADER}\` 헤더가 필요합니다 (서버의 \`INTERNAL_API_KEY\` 와 같은 값).
+`.trim();
+
+export function buildOpenApiDocument(): StaticDocumentSpec['document'] {
+  const paths: Record<string, Json> = {};
+  const messages: DescMessage[] = [ErrorResponseSchema];
+
+  for (const op of OPERATIONS) {
+    const responses: Record<string, Json> = op.response
+      ? { 200: { description: `OK: \`${op.response.typeName}\``, content: protobufContent(op.response) } }
+      : { 204: { description: 'No Content (응답 본문 없음)' } };
+    for (const [code, reason] of Object.entries(op.errors)) {
+      responses[code] = {
+        description: `${ERROR_TEXT[Number(code)]}: ${reason}`,
+        content: protobufContent(ErrorResponseSchema),
+      };
+    }
+
+    const description = [op.description, op.request && requestExample(op, op.request.schema, op.request.example)]
+      .filter(Boolean)
+      .join('\n\n');
+
+    paths[op.path] = {
+      ...paths[op.path],
+      [op.method]: {
+        tags: [op.tag],
+        summary: op.summary,
+        ...(description && { description }),
+        ...(op.request && {
+          requestBody: {
+            required: true,
+            description: `\`${op.request.schema.typeName}\` 바이너리`,
+            content: protobufContent(op.request.schema),
+          },
+        }),
+        ...(op.tag === 'internal' && { security: [{ internalKey: [] }] }),
+        responses,
+      },
+    };
+    if (op.request) messages.push(op.request.schema);
+    if (op.response) messages.push(op.response);
+  }
+
+  // 스키마를 디스크립터에서 동적으로 만들기 때문에 openapi-types 의 세부 타입 대신 문서 전체를 캐스팅한다
+  return {
+    openapi: '3.0.3',
+    info: { title: 'N3 Server API', version: '0.1.0', description: API_DESCRIPTION },
+    tags: [
+      { name: 'health', description: '상태 확인' },
+      { name: 'rooms', description: '커스텀 룸 (2인)' },
+      { name: 'invites', description: '초대 매칭' },
+      { name: 'internal', description: `전투 동기화 서버 전용. \`${INTERNAL_KEY_HEADER}\` 헤더 필요` },
+    ],
+    paths,
+    components: {
+      schemas: buildSchemas(messages),
+      securitySchemes: {
+        internalKey: {
+          type: 'apiKey',
+          in: 'header',
+          name: INTERNAL_KEY_HEADER,
+          description: '전투 동기화 서버와 공유하는 내부 API 키 (서버 환경 변수 INTERNAL_API_KEY)',
+        },
+      },
+    },
+  } as unknown as StaticDocumentSpec['document'];
+}

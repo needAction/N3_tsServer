@@ -6,4 +6,6 @@ export const config = {
   mongoDb: process.env.MONGO_DB ?? 'n3',
   // 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API는 모든 요청을 거부한다.
   internalApiKey: process.env.INTERNAL_API_KEY ?? '',
+  // API 문서(/docs). 기본값: 개발에서는 켜고 NODE_ENV=production 에서는 끈다. DOCS_ENABLED=true/false 로 덮어쓴다.
+  docsEnabled: process.env.DOCS_ENABLED ? process.env.DOCS_ENABLED === 'true' : process.env.NODE_ENV !== 'production',
 };
