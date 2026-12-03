@@ -1,8 +1,9 @@
+import { MongoServerError, type Collection } from 'mongodb';
 import { getDb } from '../db/mongo.js';
-import { MatchError, finishRoom, getStartedRoom } from './rooms.js';
+import { MatchError, finishRoom, findStartedRoom } from './rooms.js';
 
 export interface BattleResultDoc {
-  _id: string; // roomId
+  _id: string; // roomId. 같은 방의 결과는 한 건만 저장된다 (동시 보고도 _id 중복으로 막힘)
   playerIds: string[];
   winnerIds: string[]; // 비어 있으면 무승부
   seed: number; // 맵 생성에 쓴 시드 (버그 재현 시 같은 맵을 다시 만들 수 있도록 보관)
@@ -10,14 +11,39 @@ export interface BattleResultDoc {
   finishedAt: Date;
 }
 
-/** 전투 서버가 보낸 결과를 저장하고 방을 정리한다. 저장에 실패하면 방이 남아 있으므로 다시 보낼 수 있다. */
-export async function saveBattleResult(roomId: string, winnerIds: string[]): Promise<void> {
-  const room = getStartedRoom(roomId);
+const DUPLICATE_KEY_ERROR = 11000;
+
+export function battleResultsCollection(): Collection<BattleResultDoc> {
+  return getDb().collection<BattleResultDoc>('battle_results');
+}
+
+/**
+ * 전투 서버가 보낸 결과를 저장하고 방을 정리한다.
+ *
+ * - 처음 보고: 시작된 방과 참가자 명단을 검증하고 저장한다.
+ * - 같은 결과를 다시 보냄(응답 유실 후 재시도, 동시 보고): 성공으로 처리한다.
+ * - 이미 저장된 결과와 다른 결과: 409.
+ * - 시작된 방도 저장된 결과도 없음: 404.
+ * - 저장 실패: 에러를 그대로 던진다. 방이 남아 있으므로 전투 서버가 다시 보낼 수 있다.
+ */
+export async function saveBattleResult(
+  roomId: string,
+  winnerIds: string[],
+  results: Collection<BattleResultDoc> = battleResultsCollection(),
+): Promise<void> {
+  const room = findStartedRoom(roomId);
+  if (!room) {
+    // 방이 이미 정리됨: 저장 후 응답이 유실되어 다시 보낸 경우인지 확인
+    const saved = await results.findOne({ _id: roomId });
+    if (!saved) throw new MatchError(404, 'battle not found');
+    ensureSameResult(saved, winnerIds);
+    return;
+  }
+
   if (!winnerIds.every((id) => room.playerIds.includes(id))) throw new MatchError(400, 'winner is not in the room');
 
-  await getDb()
-    .collection<BattleResultDoc>('battle_results')
-    .insertOne({
+  try {
+    await results.insertOne({
       _id: room.roomId,
       playerIds: room.playerIds,
       winnerIds,
@@ -25,5 +51,29 @@ export async function saveBattleResult(roomId: string, winnerIds: string[]): Pro
       startedAt: new Date(room.startedAt),
       finishedAt: new Date(),
     });
+  } catch (err) {
+    if (!isDuplicateKeyError(err)) throw err; // 방을 남겨 두어 재시도할 수 있게 한다
+    // 다른 요청이 먼저 저장했거나, 이전 저장의 응답만 유실된 경우
+    const saved = await results.findOne({ _id: room.roomId });
+    if (!saved) throw err;
+    ensureSameResult(saved, winnerIds);
+  }
   finishRoom(room);
+}
+
+function ensureSameResult(saved: BattleResultDoc, winnerIds: string[]): void {
+  if (!sameIdSet(saved.winnerIds, winnerIds)) {
+    throw new MatchError(409, 'battle result already reported with different winners');
+  }
+}
+
+/** 순서와 중복을 무시하고 같은 id 집합인지 비교 */
+function sameIdSet(a: string[], b: string[]): boolean {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  return sa.size === sb.size && [...sa].every((id) => sb.has(id));
+}
+
+function isDuplicateKeyError(err: unknown): boolean {
+  return err instanceof MongoServerError && err.code === DUPLICATE_KEY_ERROR;
 }

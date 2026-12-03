@@ -90,6 +90,7 @@ N3/                     ← 공통 상위 폴더
 | `npm run dev` | 로컬 개발 실행 (파일 변경 시 자동 재시작) |
 | `npm run build` | `src/`를 `dist/`로 컴파일 |
 | `npm start` | 빌드된 `dist/index.js` 실행 |
+| `npm test` | 테스트 실행 (로컬 MongoDB `MONGO_URI`에 임시 DB를 만들고 끝나면 삭제) |
 | `npm run proto` | `.proto`로 TS 코드(`src/generated/`)와 C# 코드(`generated/csharp/`) 생성 |
 | `npm run proto:ts` | TS 코드만 생성 (Docker 빌드에서 사용) |
 
@@ -108,7 +109,7 @@ N3/                     ← 공통 상위 폴더
 | POST | `/invites/list` | `PlayerRequest` → `InviteList` | 받은 초대 목록 (폴링용) |
 | POST | `/invites/accept` | `AcceptInviteRequest` → `Room` | 초대 수락. 두 사람의 방이 만들어지고 바로 시작 |
 
-- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 404)와 함께 돌려줍니다.
+- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 404 / 409)와 함께 돌려줍니다.
 - 접속(인증) API는 추가 예정입니다. 지금은 `player_id`를 클라이언트가 보낸 값 그대로 믿습니다.
 
 ### 매칭 흐름
@@ -129,7 +130,9 @@ N3/                     ← 공통 상위 폴더
 
 - 호출 순서는 위 [서버 구조의 핵심](#서버-구조의-핵심) 그림의 ④, ⑥입니다.
 - 맵 생성에 쓴 시드는 `battle_results`에만 저장됩니다 (버그 재현 시 같은 맵을 다시 만들기 위함).
-- 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다. 이미 저장된 방에 다시 보내면 404.
+- 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다.
+- 결과는 방마다 한 건만 저장됩니다(`_id` = `room_id`). 이미 저장된 방에 **같은 결과**(승자 집합이 같음, 순서 무관)를 다시 보내면 204, **다른 결과**를 보내면 409.
+- 시작된 방도 저장된 결과도 없으면 404.
 - 시작 후 1시간 안에 결과가 오지 않으면 방을 지웁니다.
 
 ## 폴더 구조

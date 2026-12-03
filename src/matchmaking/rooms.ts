@@ -28,7 +28,7 @@ export interface Invite {
 /** 클라이언트 잘못으로 인한 실패. statusCode 가 그대로 HTTP 상태 코드가 된다. */
 export class MatchError extends Error {
   constructor(
-    readonly statusCode: 400 | 404,
+    readonly statusCode: 400 | 404 | 409,
     message: string,
   ) {
     super(message);
@@ -128,11 +128,17 @@ export function acceptInvite(playerId: string, inviteId: string): Room {
   return room;
 }
 
-/** 전투 서버용: 시작된 방 조회 */
+/** 전투 서버용: 시작된 방 조회. 없으면 404 */
 export function getStartedRoom(roomId: string): Room {
-  const room = rooms.get(roomId);
-  if (!room || room.state !== 'started') throw new MatchError(404, 'battle not found');
+  const room = findStartedRoom(roomId);
+  if (!room) throw new MatchError(404, 'battle not found');
   return room;
+}
+
+/** 시작된 방 조회. 없으면 undefined (결과 저장 후 재전송 판별용) */
+export function findStartedRoom(roomId: string): Room | undefined {
+  const room = rooms.get(roomId);
+  return room?.state === 'started' ? room : undefined;
 }
 
 /** 전투가 끝난 방을 지운다 */
