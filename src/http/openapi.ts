@@ -93,7 +93,8 @@ const OPERATIONS: Operation[] = [
     description:
       '서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 STARTED 로 바꾸고 맵을 한 번 생성한다. ' +
       '이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). ' +
-      '이후 흐름은 기존과 같다: 전투 서버가 `/internal/battles/setup` 으로 같은 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.',
+      '응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 room_id 로 전투 서버에 접속해 맵을 받는다. ' +
+      '전투 서버는 `/internal/battles/setup` 으로 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.',
     request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
     response: RoomSchema,
     errors: {
@@ -108,7 +109,7 @@ const OPERATIONS: Operation[] = [
     path: '/rooms/mine',
     tag: 'rooms',
     summary: '내 방 상태 (1~3초 폴링용)',
-    description: 'Unity 는 이 응답의 `state`, `can_start`, `map` 으로 화면을 갱신한다.',
+    description: 'Unity 는 이 응답의 `state`, `can_start` 로 화면을 갱신한다. STARTED 가 되면 room_id 로 전투 서버에 접속한다.',
     request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
     response: RoomSchema,
     errors: { 400: PLAYER_ID_REQUIRED, 404: '방에 있지 않음' },
@@ -153,7 +154,7 @@ const OPERATIONS: Operation[] = [
     method: 'post',
     path: '/internal/battles/setup',
     tag: 'internal',
-    summary: '[전투 서버] 참가자 명단과 맵 조회',
+    summary: '[전투 서버] 참가자 명단과 맵 조회 (맵의 유일한 전달 경로)',
     request: { schema: BattleSetupRequestSchema, example: { roomId: 'ROOM_ID' } },
     response: BattleSetupSchema,
     errors: { 401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림`, 404: '시작된 방이 없음' },

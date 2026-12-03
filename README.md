@@ -28,22 +28,24 @@ N3/                     ← 공통 상위 폴더
 ### 서버 구조의 핵심
 
 ```text
-               ① 방 만들기 / 입장 / 준비, 초대 / 수락 (HTTP)
-  N3_Client ───────────────────────────────────────────▶ N3_Server
-      │       ② 방 시작: room_id, 맵 정보 (시드 없음)         │  시드 생성 → 맵 생성
-      │     ◀─────────────────────────────────────────────    │
-      │                                                       │
-      │ ③ room_id 로 접속 (Mirror)                            │
-      ▼                                                       │
-  N3_BattleServer ── ④ POST /internal/battles/setup ────────▶ │  참가자 명단
-      │          ◀────────────────────────────────────────── │  + 맵 정보 (②와 같은 데이터)
-      │ ⑤ 전투 계산 + 실시간 동기화 (클라이언트에는 상태/결과만)  │
-      │                                                       │
-      └──────────── ⑥ POST /internal/battles/result ────────▶ │  MongoDB 에 결과 저장
+ N3_Client                N3_Server                N3_BattleServer           MongoDB
+     │ ① 방 만들기·입장·준비 ▶│                          │                       │
+     │◀ ② Room(state, can_start)                        │                       │
+     │ ③ 방장 /rooms/start ─▶│ 시드 생성 → 맵 생성 (1회) │                       │
+     │◀ ④ Room: STARTED (맵 없음)                        │                       │
+     │ ⑤ room_id 로 접속 (Mirror) ─────────────────────▶│                       │
+     │                        │◀ ⑥ /internal/battles/setup                       │
+     │                        │ ⑦ 참가자 명단 + 맵 ────▶│  ← 맵이 서버를 나가는 유일한 길
+     │◀──────────────────────── ⑧ 맵 + 전투 상태 (Mirror)│                       │
+     │                        │                 전투 계산·동기화                  │
+     │                        │◀ ⑨ /internal/battles/result                      │
+     │                        │ ⑩ 결과 저장 ──────────────────────────────────▶│
 ```
 
 1. **시드는 메인 서버 안에서 맵 생성에만 쓴다.** 방이 시작될 때 한 번 만들고, 클라이언트에도 전투 서버에도 주지 않는다.
-2. **맵은 메인 서버가 한 번만 생성하고, 생성된 맵 정보 자체를 통지한다.** 클라이언트는 `Room.map`으로, 전투 서버는 내부 API의 `BattleSetup.map`으로 **같은 데이터**를 받는다. 아무도 시드로 맵을 다시 만들지 않는다 (언어(C#/TS)마다 난수 구현이 달라 맵이 어긋날 수 있음).
+2. **맵은 메인 서버가 한 번만 생성하고, 전투 서버를 거쳐서만 클라이언트에 간다.** 메인 서버 → 전투 서버(`BattleSetup.map`) → 클라이언트(Mirror) 한 경로뿐이다. 클라이언트용 `Room`에는 맵이 없다.
+   - 전투 서버가 맵의 권한자이므로, 숨겨야 하는 정보(함정, 스폰 위치, 시야 밖 지형 등)는 보내지 않거나 필요할 때 보낼 수 있다.
+   - 아무도 시드로 맵을 다시 만들지 않는다 (언어(C#/TS)마다 난수 구현이 달라 맵이 어긋날 수 있음).
 3. **전투 계산은 전투 동기화 서버만 한다.** 전투 중 난수도 전투 서버가 자체적으로 만든다. 결과를 동기화하므로 다른 쪽과 난수를 맞출 필요가 없다. 클라이언트는 입력을 보내고 상태를 받아 그린다.
 4. **서버 사이 통신은 내부 API로만 한다.** 전투 서버가 필요할 때 메인 서버를 호출하고(`x-internal-key` 인증), 메인 서버는 전투 서버의 주소나 상태를 몰라도 된다.
 5. **최종 결과의 저장은 메인 서버가 한다.** 전투 서버는 결과를 보고만 하고 DB를 직접 다루지 않는다.
@@ -134,11 +136,11 @@ echo 'player_id: "alice"' \
 
 ### 매칭 흐름
 
-- **방 매칭**: A(방장) `/rooms/create` → B `/rooms` 에서 고른 방에 `/rooms/join` (미준비 상태로 입장) → B `/rooms/ready` (방은 `WAITING` 유지, `can_start = true`) → A `/rooms/start` → 서버가 방장 권한·`WAITING`·2인 정원·B 준비를 다시 확인한 뒤 `ROOM_STATE_STARTED`로 바꾸고 맵 확정
+- **방 매칭**: A(방장) `/rooms/create` → B `/rooms` 에서 고른 방에 `/rooms/join` (미준비 상태로 입장) → B `/rooms/ready` (방은 `WAITING` 유지, `can_start = true`) → A `/rooms/start` → 서버가 방장 권한·`WAITING`·2인 정원·B 준비를 다시 확인한 뒤 `ROOM_STATE_STARTED`로 바꾸고 맵 확정 (맵은 응답에 없음)
   - B가 준비를 취소하거나 나가면 `can_start = false`로 돌아갑니다. 다시 들어오면 미준비 상태입니다.
   - 시작 요청이 중복되어도 시드·맵은 처음 한 번만 만들어집니다.
 - **초대 매칭**: A `/invites` → B `/invites/list` 로 확인 → B `/invites/accept` → 바로 `ROOM_STATE_STARTED`
-- **Unity 시작 버튼**: 방장 화면에서만 표시하고, 응답받은 `Room`의 `can_start`로 활성/비활성을 정합니다 (`/rooms/mine` 폴링, `/rooms/ready`·`/rooms/join` 응답 모두 동일). 클라이언트에서 조건을 따로 계산하지 않습니다. 버튼을 누르면 `/rooms/start`에 `PlayerRequest{player_id}`를 보내고, 409가 오면 (그 사이 준비 취소·퇴장) `/rooms/mine`으로 다시 갱신합니다. 응답 또는 폴링에서 `state == ROOM_STATE_STARTED`가 되면 양쪽 모두 `map`으로 전투에 들어갑니다.
+- **Unity 시작 버튼**: 방장 화면에서만 표시하고, 응답받은 `Room`의 `can_start`로 활성/비활성을 정합니다 (`/rooms/mine` 폴링, `/rooms/ready`·`/rooms/join` 응답 모두 동일). 클라이언트에서 조건을 따로 계산하지 않습니다. 버튼을 누르면 `/rooms/start`에 `PlayerRequest{player_id}`를 보내고, 409가 오면 (그 사이 준비 취소·퇴장) `/rooms/mine`으로 다시 갱신합니다. 응답 또는 폴링에서 `state == ROOM_STATE_STARTED`가 되면 양쪽 모두 `room_id`로 전투 서버에 접속하고, 맵은 전투 서버에서 받습니다.
 - 클라이언트는 1~3초마다 `/rooms/mine`(방에 있을 때) 또는 `/invites/list`(로비에 있을 때)를 호출합니다. 15초 넘게 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냅니다.
 - 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준, 재시작 시 초기화).
 
@@ -148,7 +150,7 @@ echo 'player_id: "alice"' \
 
 | 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
 | --- | --- | --- | --- |
-| POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 시작된 방의 참가자 명단, 맵 정보 조회 |
+| POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 시작된 방의 참가자 명단, 맵 정보 조회 (맵이 메인 서버를 나가는 유일한 경로) |
 | POST | `/internal/battles/result` | `BattleResult` → 204 | 전투 결과 보고. MongoDB `battle_results`에 저장하고 방을 정리 |
 
 - 호출 순서는 위 [서버 구조의 핵심](#서버-구조의-핵심) 그림의 ④, ⑥입니다.
@@ -165,7 +167,7 @@ N3_Server/
 ├─ proto/                   # Protobuf 정의 원본 (모든 프로젝트 공용)
 │  └─ n3/v1/
 │     ├─ common.proto       # 공통 에러, 헬스 체크
-│     ├─ map.proto          # 맵 정보 (클라이언트, 전투 서버 공용. 형식은 기획 후 확정)
+│     ├─ map.proto          # 맵 정보 (메인 서버 → 전투 서버. 형식은 기획 후 확정)
 │     ├─ room.proto         # 클라이언트용: 방, 초대
 │     └─ internal.proto     # 전투 서버용: 전투 준비 정보(참가자, 맵), 전투 결과
 ├─ src/

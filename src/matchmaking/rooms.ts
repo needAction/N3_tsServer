@@ -207,7 +207,7 @@ function deleteRoom(room: Room): void {
 }
 
 // 방이 시작될 때 시드를 한 번 만들고 맵을 생성한다. 시드는 이 서버 밖으로 나가지 않는다.
-// 생성된 맵 자체가 클라이언트와 전투 서버에 똑같이 전달된다.
+// 생성된 맵은 내부 API 로 전투 서버에만 전달되고, 클라이언트는 전투 서버에서 받는다.
 function start(room: Room): void {
   room.state = 'started';
   room.seed = randomInt(1, 2 ** 32);

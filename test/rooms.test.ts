@@ -1,5 +1,6 @@
 // 2인 커스텀 룸 시작 규칙 테스트 (HTTP 경유, DB 불필요).
 // 입장 유저 준비 -> 방장 시작 요청일 때만 STARTED 로 넘어가는지 확인한다.
+// 맵은 Room 응답에 없고, 전투 서버용 /internal/battles/setup 으로만 나가는지도 확인한다.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
@@ -12,6 +13,7 @@ const { PlayerRequestSchema, JoinRoomRequestSchema, SetReadyRequestSchema, RoomS
   '../src/generated/n3/v1/room_pb.js'
 );
 const { ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
+const { BattleSetupRequestSchema, BattleSetupSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const rooms = await import('../src/matchmaking/rooms.js');
 
 const app = buildServer();
@@ -46,6 +48,23 @@ function errMsg(buf: Buffer): string {
 
 const start = (playerId: string) => post('/rooms/start', PlayerRequestSchema, { playerId });
 
+/** 전투 서버처럼 내부 API 로 참가자·맵 조회 */
+async function battleSetup(roomId: string) {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/internal/battles/setup',
+    headers: { 'content-type': 'application/x-protobuf', 'x-internal-key': process.env.INTERNAL_API_KEY! },
+    payload: Buffer.from(toBinary(BattleSetupRequestSchema, create(BattleSetupRequestSchema, { roomId }))),
+  });
+  return { status: res.statusCode, setup: res.statusCode === 200 ? fromBinary(BattleSetupSchema, res.rawPayload) : undefined };
+}
+
+/** Room 응답에는 맵(예전 필드 6)도 알 수 없는 필드도 없어야 한다 */
+function assertNoMap(room: { $unknown?: unknown[] }) {
+  assert.equal('map' in room, false);
+  assert.equal(room.$unknown, undefined);
+}
+
 /** 방장 a 가 방을 만들고 b 가 입장한 상태 */
 async function twoPlayers() {
   const a = `host-${randomUUID()}`;
@@ -61,7 +80,8 @@ async function expectRejected(playerId: string, status: number, roomId: string) 
   const room = await ok('/rooms/mine', playerId);
   assert.equal(room.roomId, roomId);
   assert.equal(room.state, RoomState.WAITING);
-  assert.equal(room.map, undefined);
+  assertNoMap(room);
+  assert.equal((await battleSetup(roomId)).status, 404); // 시작 전이라 전투 서버도 맵을 받을 수 없다
 }
 
 describe('2인 커스텀 룸 시작 규칙', () => {
@@ -81,10 +101,10 @@ describe('2인 커스텀 룸 시작 규칙', () => {
   });
 
   test('입장 유저 준비: WAITING 유지 + 버튼 활성화', async () => {
-    const { a, b } = await twoPlayers();
+    const { a, b, roomId } = await twoPlayers();
     const afterReady = await ok('/rooms/ready', b, { ready: true });
     assert.equal(afterReady.state, RoomState.WAITING);
-    assert.equal(afterReady.map, undefined);
+    assert.equal((await battleSetup(roomId)).status, 404);
     assert.equal(afterReady.canStart, true);
     // 방장이 폴링으로 받는 응답에도 반영된다
     const hostView = await ok('/rooms/mine', a);
@@ -131,19 +151,23 @@ describe('2인 커스텀 룸 시작 규칙', () => {
     assert.equal(res.statusCode, 400);
   });
 
-  test('입장 유저 준비 후 방장 시작: STARTED + 맵 확정, 전투 서버 조회 가능', async () => {
+  test('입장 유저 준비 후 방장 시작: STARTED, 맵은 전투 서버로만 전달', async () => {
     const { a, b, roomId } = await twoPlayers();
     await ok('/rooms/ready', b, { ready: true });
     const started = await ok('/rooms/start', a);
     assert.equal(started.state, RoomState.STARTED);
     assert.equal(started.canStart, false);
-    assert.ok(started.map, 'map must be generated');
-    // 입장 유저도 폴링으로 같은 맵을 받는다
+    assertNoMap(started);
+    // 입장 유저는 폴링으로 STARTED 만 확인한다 (맵 없음)
     const guestView = await ok('/rooms/mine', b);
     assert.equal(guestView.state, RoomState.STARTED);
-    assert.deepEqual(guestView.map, started.map);
-    // 기존 전투 흐름: 전투 서버용 조회에 잡힌다
-    assert.equal(rooms.getStartedRoom(roomId).roomId, roomId);
+    assertNoMap(guestView);
+    // 전투 서버는 내부 API 로 참가자와 생성된 맵을 받는다
+    const { status, setup } = await battleSetup(roomId);
+    assert.equal(status, 200);
+    assert.deepEqual(setup!.playerIds, [a, b]);
+    assert.ok(setup!.map, 'map must be delivered to the battle server');
+    assert.ok(rooms.getStartedRoom(roomId).map, 'map must be generated');
   });
 
   test('시작 요청 중복: 전투 준비와 맵 생성은 한 번만', async () => {
@@ -154,21 +178,22 @@ describe('2인 커스텀 룸 시작 규칙', () => {
     assert.equal(r2.statusCode, 200);
     const room = rooms.getStartedRoom(roomId);
     const { seed, map, startedAt } = room;
-    const again = await ok('/rooms/start', a);
+    const first = await battleSetup(roomId);
+    await ok('/rooms/start', a);
     assert.equal(room.seed, seed);
     assert.equal(room.map, map); // 같은 객체: 다시 생성되지 않음
     assert.equal(room.startedAt, startedAt);
-    assert.deepEqual(fromBinary(RoomSchema, r1.rawPayload).map, again.map);
-    assert.deepEqual(fromBinary(RoomSchema, r2.rawPayload).map, again.map);
+    assert.deepEqual((await battleSetup(roomId)).setup, first.setup);
   });
 
   test('시작 후 준비 취소는 방에 영향 없음', async () => {
-    const { a, b } = await twoPlayers();
+    const { a, b, roomId } = await twoPlayers();
     await ok('/rooms/ready', b, { ready: true });
-    const started = await ok('/rooms/start', a);
+    await ok('/rooms/start', a);
+    const { map } = rooms.getStartedRoom(roomId);
     const afterCancel = await ok('/rooms/ready', b, { ready: false });
     assert.equal(afterCancel.state, RoomState.STARTED);
-    assert.deepEqual(afterCancel.map, started.map);
+    assert.equal(rooms.getStartedRoom(roomId).map, map);
   });
 
   test('방에 없는 플레이어의 시작 요청: 404', async () => {

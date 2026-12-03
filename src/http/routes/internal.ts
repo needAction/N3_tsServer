@@ -29,7 +29,7 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
     return sendProto(reply, BattleSetupSchema, {
       roomId: room.roomId,
       playerIds: room.playerIds,
-      map: room.map, // 클라이언트가 받은 것과 같은 맵
+      map: room.map, // 맵의 유일한 전달 경로. 클라이언트에는 전투 서버가 Mirror 로 보낸다
     });
   });
 

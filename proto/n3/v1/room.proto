@@ -4,12 +4,10 @@ package n3.v1;
 
 option csharp_namespace = "N3.Protocol.V1";
 
-import "n3/v1/map.proto";
-
 enum RoomState {
   ROOM_STATE_UNSPECIFIED = 0;
   ROOM_STATE_WAITING = 1; // 인원 모집 / 준비 대기
-  ROOM_STATE_STARTED = 2; // 게임 시작 (맵 확정)
+  ROOM_STATE_STARTED = 2; // 게임 시작 (맵 확정). 클라이언트는 room_id 로 전투 서버에 접속해 맵을 받는다
 }
 
 message RoomMember {
@@ -18,13 +16,14 @@ message RoomMember {
 }
 
 // 방 정보 (클라이언트용). 시드는 메인 서버 밖으로 나가지 않는다.
+// 맵은 여기로 주지 않는다: 메인 서버 -> 전투 서버(BattleSetup.map) -> 클라이언트(Mirror) 경로로만 전달된다.
 message Room {
-  reserved 5; // 예전 seed 필드
+  reserved 5, 6; // 예전 seed, map 필드
+  reserved "seed", "map";
   string room_id = 1;
   string host_id = 2;
   repeated RoomMember members = 3;
   RoomState state = 4;
-  MapInfo map = 6; // STARTED 일 때만 값이 있음
   // 방장의 게임 시작 버튼 활성화 여부 (WAITING + 정원 충족 + 입장 유저 준비).
   // 클라이언트는 이 값으로 버튼을 갱신하고, 실제 시작 가능 여부는 /rooms/start 에서 서버가 다시 확인한다.
   bool can_start = 7;
