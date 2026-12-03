@@ -28,7 +28,7 @@ export interface Invite {
 /** 클라이언트 잘못으로 인한 실패. statusCode 가 그대로 HTTP 상태 코드가 된다. */
 export class MatchError extends Error {
   constructor(
-    readonly statusCode: 400 | 404 | 409,
+    readonly statusCode: 400 | 403 | 404 | 409,
     message: string,
   ) {
     super(message);
@@ -82,14 +82,37 @@ export function joinRoom(playerId: string, roomId: string): Room {
   return room;
 }
 
-/** 준비 / 준비 취소. 정원이 차고 방장 외 모두 준비되면 바로 시작한다. */
+/** 입장 유저의 준비 / 준비 취소. 준비 상태만 바꾸고 시작은 방장의 startRoom 으로만 한다. */
 export function setReady(playerId: string, ready: boolean): Room {
   const room = getMyRoom(playerId);
+  if (room.hostId === playerId) throw new MatchError(400, 'host does not need to ready');
   if (room.state !== 'waiting') return room;
   if (ready) room.ready.add(playerId);
   else room.ready.delete(playerId);
-  if (room.playerIds.length === ROOM_SIZE && room.playerIds.every((p) => isReady(room, p))) start(room);
   return room;
+}
+
+/**
+ * 방장의 게임 시작. 방장 권한, WAITING 상태, 정원, 입장 유저 준비를 다시 확인한 뒤 STARTED 로 바꾼다.
+ * 이미 시작된 방에 방장이 다시 요청하면 그 방을 그대로 돌려준다 (맵을 다시 만들지 않음).
+ */
+export function startRoom(playerId: string): Room {
+  const room = getMyRoom(playerId);
+  if (room.hostId !== playerId) throw new MatchError(403, 'only the host can start');
+  if (room.state === 'started') return room;
+  if (room.playerIds.length < ROOM_SIZE) throw new MatchError(409, 'room is not full');
+  if (!canStart(room)) throw new MatchError(409, 'players are not ready');
+  start(room);
+  return room;
+}
+
+/** 방장 시작 버튼 활성화 조건: WAITING, 정원 충족, 방장 외 모두 준비 */
+export function canStart(room: Room): boolean {
+  return (
+    room.state === 'waiting' &&
+    room.playerIds.length === ROOM_SIZE &&
+    room.playerIds.every((p) => p === room.hostId || room.ready.has(p))
+  );
 }
 
 /** 방 나가기. 방장이 나가면 방이 없어진다. */

@@ -21,6 +21,7 @@ const toRoom = (r: rooms.Room): MessageInitShape<typeof RoomSchema> => ({
   members: r.playerIds.map((playerId) => ({ playerId, ready: rooms.isReady(r, playerId) })),
   state: r.state === 'started' ? RoomState.STARTED : RoomState.WAITING,
   map: r.map,
+  canStart: rooms.canStart(r),
 });
 
 const toInvite = (i: rooms.Invite): MessageInitShape<typeof InviteSchema> => ({
@@ -55,6 +56,11 @@ export async function roomRoutes(app: FastifyInstance): Promise<void> {
   app.post('/rooms/ready', async (req, reply) => {
     const { playerId, ready } = decodeBody(SetReadyRequestSchema, req.body);
     return sendProto(reply, RoomSchema, toRoom(rooms.setReady(player(playerId), ready)));
+  });
+
+  app.post('/rooms/start', async (req, reply) => {
+    const { playerId } = decodeBody(PlayerRequestSchema, req.body);
+    return sendProto(reply, RoomSchema, toRoom(rooms.startRoom(player(playerId))));
   });
 
   app.post('/rooms/mine', async (req, reply) => {

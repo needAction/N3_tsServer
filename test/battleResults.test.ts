@@ -39,6 +39,7 @@ function startRoom(): { roomId: string; a: string; b: string } {
   const room = rooms.createRoom(a);
   rooms.joinRoom(b, room.roomId);
   rooms.setReady(b, true);
+  rooms.startRoom(a);
   assert.equal(room.state, 'started');
   return { roomId: room.roomId, a, b };
 }

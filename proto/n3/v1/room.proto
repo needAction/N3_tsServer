@@ -14,7 +14,7 @@ enum RoomState {
 
 message RoomMember {
   string player_id = 1;
-  bool ready = 2; // 방장은 항상 true
+  bool ready = 2; // 방장은 준비 요청을 보내지 않으며 항상 true
 }
 
 // 방 정보 (클라이언트용). 시드는 메인 서버 밖으로 나가지 않는다.
@@ -25,6 +25,9 @@ message Room {
   repeated RoomMember members = 3;
   RoomState state = 4;
   MapInfo map = 6; // STARTED 일 때만 값이 있음
+  // 방장의 게임 시작 버튼 활성화 여부 (WAITING + 정원 충족 + 입장 유저 준비).
+  // 클라이언트는 이 값으로 버튼을 갱신하고, 실제 시작 가능 여부는 /rooms/start 에서 서버가 다시 확인한다.
+  bool can_start = 7;
 }
 
 message Invite {
@@ -33,7 +36,7 @@ message Invite {
   string to_id = 3;
 }
 
-// player_id 만 필요한 요청 (/rooms/create, /rooms/mine, /rooms/leave, /invites/list)
+// player_id 만 필요한 요청 (/rooms/create, /rooms/start, /rooms/mine, /rooms/leave, /invites/list)
 message PlayerRequest {
   string player_id = 1;
 }
@@ -43,6 +46,7 @@ message JoinRoomRequest {
   string room_id = 2;
 }
 
+// 입장 유저 전용. 방장이 보내면 400
 message SetReadyRequest {
   string player_id = 1;
   bool ready = 2;

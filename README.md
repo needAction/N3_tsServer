@@ -102,20 +102,24 @@ N3/                     ← 공통 상위 폴더
 | GET | `/rooms` | → `RoomList` | 입장 가능한 방 목록 |
 | POST | `/rooms/create` | `PlayerRequest` → `Room` | 방 만들기 (만든 사람이 방장) |
 | POST | `/rooms/join` | `JoinRoomRequest` → `Room` | 방 입장 |
-| POST | `/rooms/ready` | `SetReadyRequest` → `Room` | 준비 / 준비 취소. 방이 차고 방장 외 모두 준비되면 바로 시작 |
+| POST | `/rooms/ready` | `SetReadyRequest` → `Room` | 입장 유저의 준비 / 준비 취소. 상태만 바꾸며 시작하지 않음. 방장이 보내면 400 |
+| POST | `/rooms/start` | `PlayerRequest` → `Room` | 방장 전용 게임 시작. 방장 아님 403, 정원 미달·입장 유저 미준비 409. 이미 시작된 방이면 그 방을 그대로 반환 |
 | POST | `/rooms/mine` | `PlayerRequest` → `Room` | 내 방 상태 (폴링용) |
 | POST | `/rooms/leave` | `PlayerRequest` → 204 | 방 나가기. 방장이 나가면 방 삭제 |
 | POST | `/invites` | `InviteRequest` → `Invite` | 초대 보내기 (30초 후 만료) |
 | POST | `/invites/list` | `PlayerRequest` → `InviteList` | 받은 초대 목록 (폴링용) |
 | POST | `/invites/accept` | `AcceptInviteRequest` → `Room` | 초대 수락. 두 사람의 방이 만들어지고 바로 시작 |
 
-- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 404 / 409)와 함께 돌려줍니다.
+- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 403 / 404 / 409)와 함께 돌려줍니다.
 - 접속(인증) API는 추가 예정입니다. 지금은 `player_id`를 클라이언트가 보낸 값 그대로 믿습니다.
 
 ### 매칭 흐름
 
-- **방 매칭**: A `/rooms/create` → B `/rooms` 에서 고른 방에 `/rooms/join` → B `/rooms/ready` → 방이 `ROOM_STATE_STARTED`가 되며 맵 확정
+- **방 매칭**: A(방장) `/rooms/create` → B `/rooms` 에서 고른 방에 `/rooms/join` (미준비 상태로 입장) → B `/rooms/ready` (방은 `WAITING` 유지, `can_start = true`) → A `/rooms/start` → 서버가 방장 권한·`WAITING`·2인 정원·B 준비를 다시 확인한 뒤 `ROOM_STATE_STARTED`로 바꾸고 맵 확정
+  - B가 준비를 취소하거나 나가면 `can_start = false`로 돌아갑니다. 다시 들어오면 미준비 상태입니다.
+  - 시작 요청이 중복되어도 시드·맵은 처음 한 번만 만들어집니다.
 - **초대 매칭**: A `/invites` → B `/invites/list` 로 확인 → B `/invites/accept` → 바로 `ROOM_STATE_STARTED`
+- **Unity 시작 버튼**: 방장 화면에서만 표시하고, 응답받은 `Room`의 `can_start`로 활성/비활성을 정합니다 (`/rooms/mine` 폴링, `/rooms/ready`·`/rooms/join` 응답 모두 동일). 클라이언트에서 조건을 따로 계산하지 않습니다. 버튼을 누르면 `/rooms/start`에 `PlayerRequest{player_id}`를 보내고, 409가 오면 (그 사이 준비 취소·퇴장) `/rooms/mine`으로 다시 갱신합니다. 응답 또는 폴링에서 `state == ROOM_STATE_STARTED`가 되면 양쪽 모두 `map`으로 전투에 들어갑니다.
 - 클라이언트는 1~3초마다 `/rooms/mine`(방에 있을 때) 또는 `/invites/list`(로비에 있을 때)를 호출합니다. 15초 넘게 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냅니다.
 - 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준, 재시작 시 초기화).
 
