@@ -1,0 +1,383 @@
+# 전투 서버(Mirror)·클라이언트 설계
+
+GRAFTWAKE(Unity) 프로젝트 하나에서 **클라이언트**와 **전투 동기화 서버**를 따로 빌드하고, 전투 서버를 Docker로 띄워 N3_Server와 연결하는 설계입니다.
+이 문서는 설계 확정용이며, 아직 GRAFTWAKE에 코드나 빌드 스크립트를 추가하지 않았습니다.
+
+- 대상: N3 개발자 (서버·클라이언트)
+- 기준: [README의 서버 구조 핵심 규칙 1~5](../README.md#서버-구조의-핵심), [내부 API](../README.md#내부-api-전투-동기화-서버-전용)
+- 작성일: 2026-12-07 · Unity 6000.3.30f1 · Mirror 96.11.6
+
+## 목차
+
+1. [전체 그림](#1-전체-그림)
+2. [폴더 규칙](#2-폴더-규칙)
+3. [코드 경계: 서버 코드와 클라이언트 코드](#3-코드-경계-서버-코드와-클라이언트-코드)
+4. [접속 설정: local / cloud](#4-접속-설정-local--cloud)
+5. [N3_Server 연결 흐름](#5-n3_server-연결-흐름)
+6. [Protobuf와 콘텐츠 데이터](#6-protobuf와-콘텐츠-데이터)
+7. [빌드와 Docker 배치](#7-빌드와-docker-배치)
+8. [미정 사항과 후속 작업](#8-미정-사항과-후속-작업)
+
+## 1. 전체 그림
+
+```mermaid
+flowchart LR
+    subgraph GW[GRAFTWAKE 저장소 - 하나의 Unity 프로젝트]
+        SH[공용 코드<br/>동기화 상태·메시지]
+        CL[클라이언트 코드<br/>입력·화면·방 API]
+        SV[서버 코드<br/>전투 계산·내부 API]
+    end
+    CL --> CB[Windows 클라이언트 빌드<br/>GitHub CI]
+    SH --> CB
+    SH --> SB[Linux Dedicated Server 빌드]
+    SV --> SB
+    SB --> IMG[전투 서버 Docker 이미지]
+    CB -- HTTP + Protobuf<br/>방·매칭 --> MS[N3_Server]
+    CB -- Mirror KCP / UDP 7777 --> IMG
+    IMG -- 내부 API<br/>x-internal-key --> MS
+```
+
+| 결과물 | 빌드 대상 | 만드는 곳 | 접속 설정 |
+| --- | --- | --- | --- |
+| 클라이언트 | Windows (Standalone) | GitHub CI, 개발자 PC | 빌드할 때 `local` / `cloud` 선택 |
+| 전투 서버 | Linux Dedicated Server | 개발자 PC → Docker 이미지 (이후 CI) | 컨테이너 환경 변수로만 설정. 이미지는 하나 |
+
+핵심 결정은 다음과 같습니다.
+
+- **git 브랜치로 local / cloud를 나누지 않습니다.** 같은 커밋에서 빌드 인자만 바꿔 두 종류를 만듭니다. 브랜치로 나누면 코드가 갈라지고 병합 비용이 생깁니다.
+- **전투 서버 이미지는 하나입니다.** local / cloud 차이는 컨테이너 환경 변수(메인 서버 주소, 내부 키)뿐입니다.
+- **내부 키(`INTERNAL_API_KEY`)는 전투 서버 컨테이너 환경 변수에만 있습니다.** 클라이언트 빌드, 설정 파일, 저장소, 이 문서 어디에도 값을 넣지 않습니다.
+
+## 2. 폴더 규칙
+
+GRAFTWAKE는 N3_Server와 **같은 상위 폴더 아래**에 둡니다. 상대 경로 `../GRAFTWAKE`, `../N3_Server`로 서로를 참조합니다.
+
+```text
+N3_project/
+├─ N3_Server/      ← 메인 서버 (이 저장소)
+└─ GRAFTWAKE/      ← Unity 클라이언트 + 전투 서버 (README의 N3_Client, N3_BattleServer 역할)
+```
+
+README와 [SETUP.md](SETUP.md)의 폴더 구조도 이 기준으로 적혀 있습니다 (2026-12-07 수정).
+
+## 3. 코드 경계: 서버 코드와 클라이언트 코드
+
+### 3.1 어셈블리(asmdef) 구성
+
+GRAFTWAKE의 `Assets/3.Script` 아래를 어셈블리 단위로 나눕니다.
+
+2026-12-07: Protocol, Shared, Client, Server 네 어셈블리와 에디터 전용 N3.Editor(콘텐츠 변환, 네임스페이스 `N3.EditorTools`)를 만들었습니다. 하위 폴더는 코드가 생길 때 만듭니다 (빈 폴더는 git에 올라가지 않아 meta 파일 경고가 납니다).
+
+```text
+Assets/3.Script/
+├─ Protocol/            N3.Protocol.asmdef     Protobuf 생성 코드 (자동 생성, 직접 수정 금지)
+│  └─ Generated/
+├─ Shared/              N3.Shared.asmdef       양쪽 공용
+│  ├─ Network/            Mirror 메시지 구조체, NetworkBehaviour(동기화 상태만)
+│  └─ Config/             접속 설정 형식
+├─ Client/              N3.Client.asmdef       클라이언트 전용
+│  ├─ MainServer/         방·초대 API 호출 (HTTP + Protobuf)
+│  ├─ Battle/             입력 전송, 받은 상태 표시
+│  └─ UI/
+└─ Server/              N3.Server.asmdef       전투 서버 전용
+   ├─ Bootstrap/          서버 시작, 환경 변수 읽기
+   ├─ MainServer/         내부 API 호출 (/internal/battles/*)
+   └─ Battle/             전투 계산, 결과 판정
+```
+
+| 어셈블리 | 참조 | Define Constraints | 들어가는 빌드 |
+| --- | --- | --- | --- |
+| N3.Protocol | Google.Protobuf.dll | 없음 | 양쪽 |
+| N3.Shared | Mirror, N3.Protocol | 없음 | 양쪽 |
+| N3.Client | Mirror, N3.Shared, N3.Protocol, Unity.InputSystem | `!UNITY_SERVER` | 클라이언트, 에디터 |
+| N3.Server | Mirror, N3.Shared, N3.Protocol | `UNITY_SERVER \|\| UNITY_EDITOR` | 전투 서버, 에디터 |
+
+- `UNITY_SERVER`는 빌드 대상을 **Dedicated Server**로 고르면 Unity가 자동으로 정의합니다. 직접 Scripting Define에 넣지 않습니다.
+  - 에디터의 활성 빌드 대상을 Dedicated Server로 바꾸면 에디터에서도 `UNITY_SERVER`가 정의되어 Client 어셈블리가 빠집니다. 평소에는 Windows를 활성 대상으로 두고, 서버 빌드는 빌드 스크립트로 합니다.
+- 세 어셈블리 모두 `autoReferenced: false`입니다. 기본 어셈블리(`Assembly-CSharp`)에 스크립트를 두지 않고 모두 이 어셈블리 안에 둡니다.
+- 에디터에서는 두 어셈블리가 모두 컴파일되므로 호스트 모드(서버+클라이언트 한 번에)로 바로 테스트할 수 있습니다.
+- 참조 방향은 `Client → Shared`, `Server → Shared`만 허용합니다. **Shared는 Client나 Server를 참조하지 않고, Client와 Server는 서로를 참조하지 않습니다.**
+  - 에디터에서는 두 어셈블리가 함께 있어서 잘못된 참조가 컴파일될 수도 있습니다. asmdef 참조 목록에 넣지 않으면 막히고, 넣었더라도 CI 클라이언트 빌드에서 실패하므로 그때 발견됩니다.
+
+### 3.2 무엇을 어디에 두는가
+
+| 내용 | 위치 | 이유 |
+| --- | --- | --- |
+| Mirror 메시지(`NetworkMessage`) 구조체 | Shared | 양쪽이 같은 형식으로 직렬화해야 함 |
+| `NetworkBehaviour`와 `SyncVar` 등 동기화 상태 | Shared | Mirror는 양쪽 프리팹의 NetworkBehaviour 구성이 같아야 함 |
+| 전투 계산, 피해 판정, 승패 결정, 전투 난수 | Server | 규칙 3: 전투 계산은 전투 서버만 |
+| 맵 원본(`MapInfo`) 보관, 숨길 정보 판단 | Server | 규칙 2: 전투 서버가 맵의 권한자 |
+| 내부 API 호출, 내부 키 | Server | 클라이언트 빌드에 들어가면 안 됨 |
+| 방·초대 API 호출, UI, 입력, 연출 | Client | 서버 빌드에 불필요 |
+
+**NetworkBehaviour에 전투 계산을 넣지 않습니다.** Shared의 NetworkBehaviour는 동기화할 값과 클라이언트 표시용 콜백만 가집니다. `[Server]` 속성을 붙여도 코드 자체는 클라이언트 빌드에 들어가므로, 계산 코드는 Server 어셈블리의 일반 클래스에 두고 그 클래스가 NetworkBehaviour의 값을 바꿉니다.
+
+```mermaid
+flowchart LR
+    IN[클라이언트 입력<br/>Command 메시지] --> SIM[Server: 전투 계산]
+    SIM -->|값 변경| NB[Shared: NetworkBehaviour<br/>SyncVar]
+    NB -->|Mirror 동기화| VIEW[Client: 화면 표시]
+```
+
+Server 어셈블리 코드는 Shared에서 직접 부를 수 없으므로 서버 시작 시 Server 쪽이 스스로 등록합니다 (예: `[RuntimeInitializeOnLoadMethod]`에서 메시지 핸들러 등록, 서버 전용 관리 객체 생성). 네트워크 프리팹에 Server 어셈블리 컴포넌트를 직접 붙이지 않습니다. 붙이면 클라이언트 빌드에서 '스크립트 없음' 경고가 납니다.
+
+### 3.3 씬과 시작 방식 (방마다 씬 하나)
+
+- 시작 씬 하나에 `NetworkManager`(KCP Transport, 포트 7777)를 둡니다. 서버와 클라이언트가 같은 씬을 씁니다.
+- **전투 서버 하나가 여러 방을 동시에 맡습니다** (2026-12-07 결정). 전투 서버를 여러 개 띄워 관리하려면 쿠버네티스 수준의 배포 체계가 필요하므로 당분간 하지 않습니다.
+  - 운영 기준: 현재는 **동시 10방 이하**로 운영합니다. 코드에서 강제하는 상한은 아니고 지금 상황의 기준입니다. 설정 값으로 두고 넘으면 경고 로그만 남깁니다.
+  - 서버는 방마다 전투 씬을 Additive로 따로 불러오고(`LocalPhysicsMode.Physics3D`로 물리도 방마다 분리), 플레이어 연결을 그 방의 씬으로 옮깁니다.
+  - `SceneInterestManagement`로 같은 씬(같은 방)의 객체만 그 방 플레이어에게 동기화합니다. 다른 방의 상태는 클라이언트에 보내지 않습니다.
+  - 전투 계산, 난수, 전투 시간은 방마다 따로 가집니다. 방 사이에 공유하는 전역 상태(정적 변수 등)를 두지 않습니다.
+  - 전투가 끝나 결과 보고가 끝나면 그 방의 씬을 내립니다.
+- 서버 빌드: Server 어셈블리의 시작 코드가 환경 변수를 읽고 `StartServer()`를 호출합니다. `NetworkManager.headlessStartMode`의 자동 시작에 맡기지 않습니다. 설정 검증(내부 키 누락 등)을 먼저 하고 실패하면 종료 코드 1로 끝내기 위함입니다.
+- 클라이언트 빌드: 방이 `ROOM_STATE_STARTED`가 된 뒤에만 `StartClient()`를 호출합니다.
+
+## 4. 접속 설정: local / cloud
+
+### 4.1 클라이언트 설정 파일
+
+설정 파일은 관리용 데이터이므로 JSON입니다 ([README 데이터 포맷](../README.md#데이터-포맷-protobuf-기반-json은-데이터-관리용)).
+
+설정 원본은 저장소에 두고, 빌드할 때 고른 하나를 결과물에 복사합니다.
+
+```text
+GRAFTWAKE/
+├─ BuildConfig/Network/      ← 원본 (Assets 밖이라 빌드에 직접 포함되지 않음)
+│  ├─ local.json
+│  └─ cloud.json
+└─ Assets/StreamingAssets/Network.json   ← 빌드 스크립트가 복사 (git 제외)
+```
+
+```json
+{
+  "profile": "local",
+  "mainServerUrl": "http://localhost:3000",
+  "battleServer": { "host": "127.0.0.1", "port": 7777 }
+}
+```
+
+| 필드 | 의미 | 비고 |
+| --- | --- | --- |
+| `profile` | `local` 또는 `cloud` | 로그·화면 표시와 원격 기록 구분에 사용 |
+| `mainServerUrl` | 메인 서버 HTTP 주소 | cloud는 `https://` 필수 |
+| `battleServer.host`, `port` | 전투 서버 주소 | 현재는 고정 주소. 배정 방식은 [8장](#8-미정-사항과-후속-작업) |
+
+- 비밀 값은 넣지 않습니다. 이 파일은 플레이어가 열어볼 수 있다고 가정합니다.
+- StreamingAssets에 두므로 빌드 후에도 파일을 고쳐 다른 주소로 테스트할 수 있습니다 (개발용).
+- 에디터 플레이는 `BuildConfig/Network/local.json`을 직접 읽습니다.
+- 파일이 없거나 형식이 틀리면 접속하지 않고 오류를 표시합니다. 기본 주소로 조용히 대체하지 않습니다.
+
+### 4.2 빌드 인자
+
+```text
+-n3Target client|server     (기본 client)
+-n3Network local|cloud      (client에서만 사용, 기본 local)
+```
+
+- 빌드 스크립트(`Assets/Editor/Build/`, 후속 작업)가 `-n3Network` 값으로 설정 파일을 복사하고, `-n3Target server`면 빌드 대상을 Linux Dedicated Server로 바꿉니다.
+- 클라이언트 빌드 버전 문자열에 프로필을 붙입니다 (예: `0.1.<빌드번호>-cloud`, `local-<날짜>-<시각>-local`). 어느 서버용 빌드인지 실행파일만 보고 구분하기 위함입니다.
+
+### 4.3 전투 서버 설정 (환경 변수)
+
+전투 서버는 설정 파일 없이 환경 변수만 읽습니다. 이름은 N3_Server와 맞춰 compose의 같은 값을 그대로 넘길 수 있게 합니다.
+
+| 변수 | 필수 | 예 (local compose) | 설명 |
+| --- | --- | --- | --- |
+| `MAIN_SERVER_URL` | 예 | `http://server:3000` | 내부 API를 부를 메인 서버 주소 |
+| `INTERNAL_API_KEY` | 예 | compose의 개발용 기본값 | `x-internal-key` 헤더 값. 비어 있으면 시작하지 않음 |
+| `BATTLE_PORT` | 아니오 | `7777` | KCP(UDP) 포트 |
+| `BATTLE_ROOM_WARN` | 아니오 | `10` | 동시 방 수가 이 값을 넘으면 경고 로그. 입장을 막지는 않음 |
+
+## 5. N3_Server 연결 흐름
+
+README 그림의 ④~⑩을 전투 서버 쪽에서 자세히 적은 것입니다.
+
+```mermaid
+sequenceDiagram
+    participant C as 클라이언트 (A, B)
+    participant B as 전투 서버
+    participant M as N3_Server
+    C->>M: /rooms/mine 폴링
+    M-->>C: Room STARTED (맵 없음)
+    C->>B: Mirror 접속 (KCP)
+    C->>B: JoinBattle{room_id, player_id}
+    alt 이 방의 첫 접속
+        B->>M: POST /internal/battles/setup<br/>BattleSetupRequest{room_id}
+        M-->>B: BattleSetup{room_id, player_ids, map}
+    end
+    B->>B: player_id가 player_ids에 있는지 확인
+    B-->>C: 입장 수락 또는 거절 후 끊기
+    Note over B: 참가자 전원 접속 대기
+    B-->>C: 맵 + 초기 전투 상태 (Mirror)
+    loop 전투
+        C->>B: 입력 (Command)
+        B-->>C: 상태 동기화
+    end
+    B->>M: POST /internal/battles/result<br/>BattleResult{room_id, winner_ids}
+    M-->>B: 204
+    B-->>C: 전투 종료 알림 후 연결 종료
+```
+
+### 5.1 입장 (Mirror Authenticator)
+
+- 클라이언트는 접속 직후 `JoinBattle{room_id, player_id}` 메시지를 보냅니다 (Shared에 정의).
+- 전투 서버는 방마다 처음 한 번 `/internal/battles/setup`을 부르고 결과를 메모리에 보관합니다. 같은 방의 두 번째 입장자는 보관한 값으로 확인합니다.
+- `player_id`가 `player_ids`에 없거나, 이미 같은 `player_id`가 접속해 있으면 거절합니다.
+- 현재는 클라이언트가 보낸 `player_id`를 그대로 믿습니다. 메인 서버도 아직 로그인이 없기 때문입니다. 입장권 도입은 [8장](#8-미정-사항과-후속-작업)의 미정 사항입니다.
+
+### 5.2 내부 API 호출 규칙
+
+모든 요청은 `POST`, 본문은 Protobuf 바이너리, `content-type: application/x-protobuf`, 헤더 `x-internal-key`입니다.
+
+| 호출 | 응답 | 전투 서버 동작 |
+| --- | --- | --- |
+| setup | 200 `BattleSetup` | 보관 후 입장 확인 진행 |
+| setup | 404 | 시작된 방이 아님(없거나 1시간 경과). 입장 거절 |
+| setup | 401 | 서버 설정 오류. 오류 로그 남기고 입장 거절 (재시도하지 않음) |
+| setup | 5xx, 연결 실패 | 짧은 간격으로 몇 번 재시도, 계속 실패하면 입장 거절 |
+| result | 204 | 완료. 방 정리 |
+| result | 409 | 이미 다른 결과가 저장됨. 오류 로그만 남기고 재시도하지 않음 |
+| result | 404 | 방이 이미 정리됨(시작 후 1시간 경과 등). 오류 로그 |
+| result | 5xx, 연결 실패 | **같은 내용으로** 재시도. 메인 서버가 같은 결과 재전송을 204로 처리하므로 안전 |
+
+- 맵은 `BattleSetup.map`으로만 받습니다. 시드는 받지도 만들지도 않습니다 (규칙 1, 2).
+- 전투 중 난수는 전투 서버가 자체 생성합니다 (규칙 3).
+- 전투는 시작 후 1시간 안에 끝나야 합니다. 넘기면 메인 서버가 방을 지워 결과 보고가 404가 됩니다.
+
+### 5.3 맵 전달
+
+- 맵 구조는 `MapInfo`(Protobuf)가 기준입니다. 메인 서버와 전투 서버 모두 `MapInfo`를 그대로 쓰고, 파일이나 MongoDB로 관리할 때만 `MapInfo`의 JSON 형태로 둡니다. 맵 템플릿 같은 원본 데이터 테이블도 해당 `.proto` 메시지의 JSON 파일로 둡니다.
+- 전투 서버는 받은 `MapInfo`를 그대로 넘기지 않고, 클라이언트에 필요한 부분만 Mirror 메시지로 보냅니다. 숨길 정보(함정, 스폰 위치 등)는 필요할 때 보냅니다.
+- `map.proto` 내용은 기획 후 확정이므로 맵 메시지 형식도 그때 정합니다.
+
+### 5.4 끊김 (임시 규칙)
+
+기획과 확정하기 전까지 쓰는 **임시 값**입니다 (2026-12-07). 값은 코드에 흩어 두지 않고 설정 한 곳에 둡니다.
+
+| 항목 | 임시 값 | 동작 |
+| --- | --- | --- |
+| 재접속 대기 | 5초 | 연결이 끊기면 전투 서버가 그 플레이어 자리를 5초 동안 비워 둡니다. 그 안에 같은 `room_id`, `player_id`로 다시 들어오면 이어서 진행합니다 |
+| 재접속 횟수 | 3회 | 한 전투에서 플레이어마다 최대 3번까지 재접속을 받습니다. 클라이언트도 끊기면 자동으로 최대 3번 다시 시도합니다 |
+
+- 5초 안에 돌아오지 못하거나 4번째로 끊기면 그 플레이어는 이탈로 처리합니다.
+- 이탈 시 전투를 계속할지, 결과(승패)를 어떻게 보고할지는 기획 확정 후 정합니다.
+- 대기 중에도 전투를 멈출지(일시정지) 계속 진행할지도 기획 확정 후 정합니다.
+- 클라이언트는 전투가 끝나거나 연결이 끊기면 로비로 돌아가 `/rooms/mine` 또는 `/invites/list` 폴링을 재개합니다.
+
+## 6. Protobuf와 콘텐츠 데이터
+
+**모든 데이터의 기반은 Protobuf**입니다 (2026-12-07 결정). 데이터 구조는 `.proto`에 정의하고, JSON은 콘텐츠 작업(맵·데이터 테이블 제작과 편집)에만 씁니다.
+
+| 구분 | 포맷 |
+| --- | --- |
+| HTTP 통신 (방 API, 내부 API) | Protobuf 바이너리 |
+| 직접 정의하는 Mirror 메시지 (입장, 맵 전달 등) | 본문을 Protobuf 바이트로 보냄 |
+| Mirror 내장 실시간 동기화 (`SyncVar`, `NetworkTransform` 등) | **예외**: Mirror 자체 방식 |
+| 콘텐츠 작업 | `.proto` 메시지의 JSON → 빌드 때 Protobuf 바이너리로 변환 |
+
+### 6.1 C# 생성 코드 전달 (2026-12-07 구현)
+
+1. N3_Server에서 `npm run proto`: `.proto` → TS(`src/generated`)와 C#(`generated/csharp/N3/Protocol/V1/*.cs`, 네임스페이스 `N3.Protocol.V1`) 생성
+2. N3_Server에서 `npm run proto:client`: C# 파일을 `../GRAFTWAKE/Assets/3.Script/Protocol/Generated/`로 복사
+   - 내용이 같은 파일은 건드리지 않고, 기존 `.meta`는 유지합니다 (Unity GUID 유지).
+   - 더 이상 생성되지 않는 파일은 `.meta`와 함께 지웁니다.
+3. GRAFTWAKE에서 복사된 파일을 커밋합니다. CI가 N3_Server 없이도 빌드되게 하기 위함입니다. 손으로 고치지 않습니다.
+
+- 런타임: `Assets/Plugins/Protobuf/Google.Protobuf.dll` **3.36.2** (NuGet, netstandard2.0). 생성기 protoc 36.2(`package.json`의 `protocVersion`)와 맞춘 버전입니다. 생성기 버전을 올리면 dll도 같이 올립니다.
+- 의존성: `System.Memory`는 Unity가 기본 제공합니다. `System.Runtime.CompilerServices.Unsafe`는 Unity가 제공하지 않아 같은 폴더에 4.5.3(netstandard2.0)을 넣었습니다. 없으면 Google.Protobuf가 로드되지 않고 이를 참조하는 N3 어셈블리도 모두 빠집니다.
+
+### 6.2 콘텐츠: JSON으로 작업, 빌드 때 바이너리로 변환 (2026-12-07 구현)
+
+```mermaid
+flowchart LR
+    J[GRAFTWAKE/Content/<br/>n3.v1.MapInfo/forest.json] -->|에디터 플레이| E[ContentStore.Load<br/>JSON을 바로 읽음]
+    J -->|빌드 직전 ContentBuilder| P[StreamingAssets/Content/<br/>n3.v1.MapInfo/forest.pb]
+    P -->|빌드 결과에서| R[ContentStore.Load<br/>바이너리를 읽음]
+    P -.빌드 후 삭제.-> X[작업 폴더에 남기지 않음]
+```
+
+- 원본 위치: `GRAFTWAKE/Content/<메시지 전체 이름>/<이름>.json`. Assets 밖이라 JSON 자체는 빌드에 들어가지 않습니다. 작성 규칙은 `Content/README.md`.
+- 빌드: `ContentBuilder`(`IPreprocessBuildWithReport`)가 모든 JSON을 해당 메시지로 읽어 `.pb`로 저장하고, 빌드가 끝나면 지웁니다. 클라이언트·전투 서버, 로컬·CI 빌드 모두 같은 단계를 거칩니다.
+- 검사: `.proto`에 없는 필드, 잘못된 값, 메시지 이름이 아닌 폴더가 있으면 **빌드를 실패**시키고 파일 이름을 알려줍니다. Unity 메뉴 **N3 > 콘텐츠 > JSON 검사**로 빌드 없이 확인할 수 있습니다.
+- 읽기: `ContentStore.Load<MapInfo>("forest")`. 에디터에서는 JSON, 빌드에서는 `.pb`를 읽으므로 호출 코드는 같습니다.
+- 메인 서버(N3_Server)가 콘텐츠를 써야 할 때(예: 맵 생성용 템플릿)도 같은 규칙(`.proto` 메시지의 JSON)으로 둡니다. 위치와 변환 방식은 그때 정합니다.
+
+## 7. 빌드와 Docker 배치
+
+### 7.1 전투 서버 이미지
+
+```text
+GRAFTWAKE/
+├─ Docker/BattleServer/Dockerfile
+└─ Builds/Server/            ← Linux Dedicated Server 빌드 결과 (git 제외)
+```
+
+- Unity 빌드는 컨테이너 밖(개발자 PC 또는 CI)에서 하고, Dockerfile은 빌드 결과만 복사합니다. 컨테이너 안에서 Unity를 돌리려면 라이선스 처리가 필요하기 때문입니다.
+- 개발자 PC에서 서버를 빌드하려면 Unity Hub에서 **Linux Build Support (Mono)**와 **Linux Dedicated Server Build Support** 모듈을 설치해야 합니다.
+- 기반 이미지는 Ubuntu 최소 이미지에 `ca-certificates`만 추가하고, root가 아닌 사용자로 실행합니다. 7777/udp를 엽니다.
+- 실행 인자: `-batchmode -nographics -logFile -` (로그를 표준 출력으로 보내 `docker logs`로 확인).
+
+### 7.2 로컬 compose
+
+N3_Server의 `docker-compose.yml`에 `battle` 서비스를 추가합니다.
+
+```yaml
+  battle:
+    build: ../GRAFTWAKE/Docker/BattleServer   # 컨텍스트 경로는 구현 때 확정
+    ports:
+      - "7777:7777/udp"
+    environment:
+      MAIN_SERVER_URL: http://server:3000
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-internal-key}
+    depends_on:
+      - server
+```
+
+- `server`와 같은 `INTERNAL_API_KEY` 표현을 써서 두 서비스의 값이 항상 같게 합니다.
+- 로컬 클라이언트(`local.json`)는 `localhost:3000`, `127.0.0.1:7777`로 접속합니다.
+- Unity 서버 빌드 결과가 없으면 `battle` 빌드가 실패합니다. 서버 개발을 하지 않는 사람을 위해 `battle`은 compose profile로 분리하는 것을 검토합니다.
+
+### 7.3 cloud
+
+- 운영 compose(`docker-compose.prod.yml`)에는 빌드 대신 이미지(`BATTLE_IMAGE`)를 지정합니다. `INTERNAL_API_KEY`는 N3_Server와 같은 방식으로 필수 값입니다.
+- 클라우드 방화벽에서 UDP 7777을 엽니다. 메인 서버 3000은 지금처럼 HTTPS 앞단 뒤에 둡니다.
+- 이미지 저장소와 배포 방식은 클라우드가 정해지면 확정합니다.
+
+### 7.4 클라이언트 CI
+
+- GitHub Actions + game-ci `unity-builder@v4`로 Windows 클라이언트를 빌드합니다. Unity 6000.3.x는 `containerRegistryImageVersion: 4`가 필요합니다 (인귀 CI에서 확인).
+- 실행할 때 `local` / `cloud`를 입력으로 고르고, 빌드 인자 `-n3Network`로 넘깁니다.
+
+## 8. 미정 사항과 후속 작업
+
+### 8.1 결정이 필요한 것
+
+| 항목 | 현재 설계 | 결정할 내용 |
+| --- | --- | --- |
+| 전투 서버 배정 | **결정**: 전투 서버 하나, 설정 파일의 고정 주소 | 전투 서버를 여러 대로 늘릴 때(쿠버네티스 등) 메인 서버가 `Room`에 주소를 넣어 줄지 다시 정함 |
+| 프로세스당 방 수 | **결정**: 한 프로세스가 여러 방, 현재 10방 이하 운영 | 10방을 넘는 규모가 필요해지면 다시 정함 |
+| 입장 확인 | `player_id`를 그대로 신뢰 | 메인 서버가 시작 시 플레이어별 입장권을 발급하고 `BattleSetup`에 담아 전투 서버가 확인 (proto 변경) |
+| 끊김·대기 시간 | 임시: 재접속 대기 5초, 3회 ([5.4](#54-끊김-임시-규칙)) | 확정 값, 이탈 시 승패, 처음 전원 접속 대기 시간 (기획) |
+| 맵 메시지 형식 | 미정 | `map.proto` 확정 후 |
+| Mirror 메시지 포맷 | **결정**: 직접 정의하는 메시지는 Protobuf, Mirror 내장 실시간 동기화는 예외 ([6장](#6-protobuf와-콘텐츠-데이터)) | - |
+
+### 8.2 정리 작업 (확인 후 진행)
+
+2026-12-07 완료:
+
+- Mirror `Examples` 폴더 삭제 (예제 씬과 스크립트. 프로젝트 안에서 참조하는 곳 없음).
+- Mirror `Hosting` 폴더(Edgegap 호스팅 플러그인)와 `Transports/Edgegap`(Edgegap 릴레이·로비 Transport) 삭제, Scripting Define `EDGEGAP_PLUGIN_SERVERS` 제거. 우리는 Docker로 직접 띄웁니다.
+- `Assets/Plugins/MySql.Data.dll` 삭제. 클라이언트·전투 서버 모두 DB를 직접 쓰지 않습니다 (규칙 5).
+- README와 SETUP.md의 폴더 구조를 `GRAFTWAKE` 기준으로 수정.
+
+- `Assets/Plugins`의 `I18N*.dll`(MySql용 문자 인코딩), `LitJson.dll` 삭제. JSON은 `.proto` 메시지 기준으로 `Google.Protobuf`가 처리합니다.
+
+### 8.3 구현 순서 (제안)
+
+1. ~~GRAFTWAKE 어셈블리 구성과 정리 작업 (3장, 8.2)~~ 2026-12-07 완료
+2. ~~Protobuf 복사 스크립트와 `Google.Protobuf.dll`, 콘텐츠 변환 (6장)~~ 2026-12-07 완료
+3. 빌드 스크립트: `-n3Target`, `-n3Network`, 설정 파일 (4장)
+4. 전투 서버 시작 코드와 내부 API 연결: setup → 입장 확인 → result (5장)
+5. Dockerfile과 compose `battle` 서비스 (7장)
+6. 클라이언트 GitHub CI (7.4)

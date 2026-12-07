@@ -5,14 +5,12 @@ Git에서 이 저장소를 처음 받은 뒤 개발할 수 있는 상태가 될 
 ## 0. 폴더 규칙: 모든 프로젝트는 같은 상위 폴더 아래에 둔다
 
 N3는 여러 저장소로 나뉘어 있습니다. **모든 프로젝트를 하나의 공통 상위 폴더 아래에 나란히** 받아 둡니다.
-프로젝트끼리 상대 경로(`../N3_Client` 등)로 서로를 참조하므로, 이 규칙을 지키지 않으면 Protobuf C# 코드 배포 같은 작업이 동작하지 않습니다.
+프로젝트끼리 상대 경로(`../GRAFTWAKE` 등)로 서로를 참조하므로, 이 규칙을 지키지 않으면 Protobuf C# 코드 배포 같은 작업이 동작하지 않습니다.
 
 ```text
-<아무 위치>/N3/            ← 공통 상위 폴더 (이름은 N3 권장)
+<아무 위치>/N3_project/    ← 공통 상위 폴더
 ├─ N3_Server/              ← 이 저장소
-├─ N3_Client/              ← Unity 클라이언트 (예정)
-├─ N3_BattleServer/        ← Mirror 전투 동기화 서버 (예정)
-└─ N3_Protocol/            ← Protobuf 공용 라이브러리 (필요해지면 분리)
+└─ GRAFTWAKE/              ← Unity 클라이언트 + Mirror 전투 동기화 서버 (같은 프로젝트에서 따로 빌드)
 ```
 
 - 상위 폴더 위치는 자유입니다 (예: `C:\Dev\N3`, `~/dev/N3`).
@@ -156,7 +154,7 @@ docker compose -f docker-compose.prod.yml logs -f server                        
 - 이미 배포된 필드 번호는 바꾸거나 재사용하지 않습니다 (필드를 지울 때는 `reserved` 처리).
 - enum의 0번 값은 `XXX_UNSPECIFIED`로 둡니다.
 
-> C# 프로젝트(N3_Client, N3_BattleServer)가 만들어지면, 생성된 C# 코드를 같은 상위 폴더의 각 프로젝트로 복사하는 스크립트를 추가할 예정입니다.
+> 생성된 C# 코드는 `npm run proto` 다음에 `npm run proto:client`로 같은 상위 폴더의 `../GRAFTWAKE`에 복사합니다 ([설계 6장](BATTLE_SERVER_DESIGN.md#6-protobuf와-콘텐츠-데이터)).
 >
 > 프로젝트가 늘어나 공용 라이브러리가 필요해지면, Protobuf 정의와 코드 생성을 별도 저장소 `N3_Protocol`로 분리합니다.
 > 그때는 `proto/` 원본이 `N3_Protocol`로 옮겨지고, 이 서버는 같은 상위 폴더의 `../N3_Protocol`에서 코드를 가져다 씁니다.

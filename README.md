@@ -7,28 +7,30 @@ N3 게임의 **접속 + 매치메이킹 서버**입니다. TypeScript와 MongoDB
 
 ## 전체 구조
 
-N3는 세 개의 프로젝트로 구성됩니다. 모든 프로젝트는 **같은 상위 폴더 아래**에 둡니다.
+N3는 두 저장소에서 세 프로그램을 만듭니다. 두 저장소는 **같은 상위 폴더 아래**에 둡니다.
 
 ```text
-N3/                     ← 공통 상위 폴더
-├─ N3_Server/           ← 이 저장소: 접속·매칭 서버 (TypeScript, HTTP)
-├─ N3_Client/           ← Unity 클라이언트 (예정)
-├─ N3_BattleServer/     ← 전투 동기화 서버 (C#, Unity Mirror) (예정)
-└─ N3_Protocol/         ← Protobuf 공용 라이브러리 (필요해지면 분리)
+N3_project/             ← 공통 상위 폴더
+├─ N3_Server/           ← 이 저장소: 메인 서버 (TypeScript, HTTP)
+└─ GRAFTWAKE/           ← Unity 프로젝트: 클라이언트 + 전투 동기화 서버 (C#, Mirror)
 ```
+
+- 클라이언트와 전투 서버는 GRAFTWAKE 한 프로젝트에서 따로 빌드합니다 (클라이언트: Windows, 전투 서버: Linux Dedicated Server → Docker).
+- 코드 경계, 접속 설정, 연결 흐름은 [전투 서버·클라이언트 설계](docs/BATTLE_SERVER_DESIGN.md)를 봅니다.
+- Protobuf 공용 정의는 지금은 이 저장소 `proto/`에 있습니다. 필요해지면 별도 저장소 `N3_Protocol`로 분리합니다.
 
 세 프로그램은 **각각 독립적으로** 실행되고, 정해진 API로만 통신합니다.
 
 | 프로젝트 | 역할 | 통신 |
 | --- | --- | --- |
 | N3_Server (메인 서버) | 접속, 방/초대 매칭, **랜덤 시드 생성**, 맵 생성, 전투 결과 저장 | HTTP + Protobuf |
-| N3_BattleServer (전투 동기화 서버) | **전투 계산 전부** (서버 권한), 실시간 상태 동기화, 결과 보고 | Mirror (클라이언트) / HTTP 내부 API (메인 서버) |
-| N3_Client | 입력 전송, 받은 상태 표시 (전투 계산 안 함) | 위 두 서버에 접속 |
+| 전투 동기화 서버 (GRAFTWAKE 서버 빌드) | **전투 계산 전부** (서버 권한), 실시간 상태 동기화, 결과 보고 | Mirror (클라이언트) / HTTP 내부 API (메인 서버) |
+| 클라이언트 (GRAFTWAKE 클라이언트 빌드) | 입력 전송, 받은 상태 표시 (전투 계산 안 함) | 위 두 서버에 접속 |
 
 ### 서버 구조의 핵심
 
 ```text
- N3_Client                N3_Server                N3_BattleServer           MongoDB
+ 클라이언트               N3_Server                전투 서버                 MongoDB
      │ ① 방 만들기·입장·준비 ▶│                          │                       │
      │◀ ② Room(state, can_start)                        │                       │
      │ ③ 방장 /rooms/start ─▶│ 시드 생성 → 맵 생성 (1회) │                       │
@@ -50,7 +52,19 @@ N3/                     ← 공통 상위 폴더
 4. **서버 사이 통신은 내부 API로만 한다.** 전투 서버가 필요할 때 메인 서버를 호출하고(`x-internal-key` 인증), 메인 서버는 전투 서버의 주소나 상태를 몰라도 된다.
 5. **최종 결과의 저장은 메인 서버가 한다.** 전투 서버는 결과를 보고만 하고 DB를 직접 다루지 않는다.
 
-### 데이터 포맷: Google Protocol Buffers
+### 데이터 포맷: Protobuf 기반, JSON은 데이터 관리용
+
+**모든 데이터의 기반은 Protobuf**입니다. 데이터 구조는 `.proto`에 정의하고, JSON은 콘텐츠 작업(맵·데이터 테이블 제작과 편집)처럼 사람이 직접 보고 고치는 곳에서만 씁니다.
+
+| 구분 | 포맷 | 예 |
+| --- | --- | --- |
+| 데이터 구조 정의 | **Protobuf** (`.proto`) | `MapInfo`, `Room`, `BattleSetup` 등 |
+| 통신 패킷 | **Protobuf 바이너리** | 클라이언트 ↔ 메인 서버 HTTP, 전투 서버 ↔ 메인 서버 내부 API |
+| 콘텐츠 작업·데이터 관리 | **JSON** (Protobuf 표준 JSON 매핑) | 맵 정보, 게임 데이터 테이블, 설정 파일, MongoDB 저장 |
+
+- JSON 데이터는 별도 타입을 따로 만들지 않고 `.proto` 메시지의 JSON 형태로 둡니다. 읽을 때는 그 메시지로 바로 바꿉니다 (TS: `@bufbuild/protobuf`의 `fromJson`/`toJson`, C#: `Google.Protobuf`의 `JsonParser`/`JsonFormatter`).
+- 예: 맵 정보는 `MapInfo`로 정의하고, 데이터 파일과 MongoDB에는 JSON으로 관리하며, 전투 서버로는 `BattleSetup.map` 바이너리로 보냅니다.
+- 통신 본문을 JSON으로 보내지 않습니다.
 
 클라이언트와 서버 사이의 **모든 패킷은 Protobuf**를 사용합니다.
 
@@ -96,6 +110,7 @@ N3/                     ← 공통 상위 폴더
 | `npm test` | 테스트 실행 (로컬 MongoDB `MONGO_URI`에 임시 DB를 만들고 끝나면 삭제) |
 | `npm run proto` | `.proto`로 TS 코드(`src/generated/`)와 C# 코드(`generated/csharp/`) 생성 |
 | `npm run proto:ts` | TS 코드만 생성 (Docker 빌드에서 사용) |
+| `npm run proto:client` | C# 생성 코드를 `../GRAFTWAKE`(Unity)로 복사 (`npm run proto` 다음에 실행) |
 
 ## HTTP API
 
