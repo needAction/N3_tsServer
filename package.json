@@ -10,7 +10,8 @@
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "proto": "node scripts/gen-proto.mjs",
     "proto:ts": "buf lint && buf generate",
-    "proto:client": "node scripts/sync-proto-client.mjs"
+    "proto:client": "node scripts/sync-proto-client.mjs",
+    "docker:battle": "docker compose --profile battle up -d --build"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",

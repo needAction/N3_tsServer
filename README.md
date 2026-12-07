@@ -111,6 +111,7 @@ N3_project/             ← 공통 상위 폴더
 | `npm run proto` | `.proto`로 TS 코드(`src/generated/`)와 C# 코드(`generated/csharp/`) 생성 |
 | `npm run proto:ts` | TS 코드만 생성 (Docker 빌드에서 사용) |
 | `npm run proto:client` | C# 생성 코드를 `../GRAFTWAKE`(Unity)로 복사 (`npm run proto` 다음에 실행) |
+| `npm run docker:battle` | 메인 서버·MongoDB·전투 서버를 로컬 Docker에 띄움 (GRAFTWAKE 서버 빌드 필요, [설계 7.2](docs/BATTLE_SERVER_DESIGN.md#72-로컬-docker-테스트-2026-12-07-구현)) |
 
 ## HTTP API
 
@@ -182,6 +183,7 @@ N3_Server/
 ├─ proto/                   # Protobuf 정의 원본 (모든 프로젝트 공용)
 │  └─ n3/v1/
 │     ├─ common.proto       # 공통 에러, 헬스 체크
+│     ├─ build.proto        # Unity 빌드 설정: 빌드 정보, 클라이언트 접속 설정 (통신 패킷 아님)
 │     ├─ map.proto          # 맵 정보 (메인 서버 → 전투 서버. 형식은 기획 후 확정)
 │     ├─ room.proto         # 클라이언트용: 방, 초대
 │     └─ internal.proto     # 전투 서버용: 전투 준비 정보(참가자, 맵), 전투 결과

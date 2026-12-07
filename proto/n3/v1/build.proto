@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// Unity(GRAFTWAKE) 빌드 설정. 통신 패킷이 아니라 빌드에 들어가는 데이터 구조이다.
+// 설계: docs/BATTLE_SERVER_DESIGN.md 4장
+
+// 빌드 결과물 종류
+enum AppTarget {
+  APP_TARGET_UNSPECIFIED = 0;
+  APP_TARGET_CLIENT = 1; // Windows 클라이언트
+  APP_TARGET_SERVER = 2; // Linux Dedicated Server (전투 서버)
+}
+
+// 클라이언트 접속 설정. 원본은 GRAFTWAKE/Content/n3.v1.NetworkProfile/<이름>.json (local, cloud).
+// 플레이어가 볼 수 있다고 가정하므로 비밀 값을 넣지 않는다.
+message NetworkProfile {
+  string main_server_url = 1; // 메인 서버 HTTP 주소. cloud는 https:// 필수
+  string battle_server_host = 2; // 전투 서버 주소
+  uint32 battle_server_port = 3; // 전투 서버 KCP(UDP) 포트
+}
+
+// 빌드 스크립트가 빌드 때 기록하는 정보 (StreamingAssets/BuildInfo.pb)
+message BuildInfo {
+  string version = 1; // 예: 0.1.<CI 빌드 번호>, local-<날짜>-<시각>
+  AppTarget target = 2;
+  string network_profile = 3; // 클라이언트가 읽을 NetworkProfile 이름 (local, cloud). 서버는 비어 있음
+}

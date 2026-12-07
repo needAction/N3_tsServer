@@ -135,48 +135,62 @@ Server 어셈블리 코드는 Shared에서 직접 부를 수 없으므로 서버
 
 ## 4. 접속 설정: local / cloud
 
-### 4.1 클라이언트 설정 파일
+### 4.1 클라이언트 접속 설정 (2026-12-07 구현)
 
-설정 파일은 관리용 데이터이므로 JSON입니다 ([README 데이터 포맷](../README.md#데이터-포맷-protobuf-기반-json은-데이터-관리용)).
-
-설정 원본은 저장소에 두고, 빌드할 때 고른 하나를 결과물에 복사합니다.
+접속 설정은 `.proto` 메시지 `n3.v1.NetworkProfile`(`proto/n3/v1/build.proto`)이고, 다른 콘텐츠와 같이 JSON으로 작업합니다 ([6장](#6-protobuf와-콘텐츠-데이터)).
 
 ```text
-GRAFTWAKE/
-├─ BuildConfig/Network/      ← 원본 (Assets 밖이라 빌드에 직접 포함되지 않음)
-│  ├─ local.json
-│  └─ cloud.json
-└─ Assets/StreamingAssets/Network.json   ← 빌드 스크립트가 복사 (git 제외)
+GRAFTWAKE/Content/n3.v1.NetworkProfile/
+├─ local.json     로컬 Docker (localhost:3000, 127.0.0.1:7777)
+└─ cloud.json     클라우드 (주소 미정이라 비어 있음 → cloud 빌드는 실패함)
 ```
 
 ```json
 {
-  "profile": "local",
   "mainServerUrl": "http://localhost:3000",
-  "battleServer": { "host": "127.0.0.1", "port": 7777 }
+  "battleServerHost": "127.0.0.1",
+  "battleServerPort": 7777
 }
 ```
 
-| 필드 | 의미 | 비고 |
+| 필드 | 의미 | 검사 |
 | --- | --- | --- |
-| `profile` | `local` 또는 `cloud` | 로그·화면 표시와 원격 기록 구분에 사용 |
-| `mainServerUrl` | 메인 서버 HTTP 주소 | cloud는 `https://` 필수 |
-| `battleServer.host`, `port` | 전투 서버 주소 | 현재는 고정 주소. 배정 방식은 [8장](#8-미정-사항과-후속-작업) |
+| `mainServerUrl` | 메인 서버 HTTP 주소 | http(s) 주소. cloud는 `https://` 필수 |
+| `battleServerHost` | 전투 서버 주소 | 비어 있으면 안 됨. 배정 방식은 [8장](#8-미정-사항과-후속-작업) |
+| `battleServerPort` | 전투 서버 KCP(UDP) 포트 | 1~65535 |
 
-- 비밀 값은 넣지 않습니다. 이 파일은 플레이어가 열어볼 수 있다고 가정합니다.
-- StreamingAssets에 두므로 빌드 후에도 파일을 고쳐 다른 주소로 테스트할 수 있습니다 (개발용).
-- 에디터 플레이는 `BuildConfig/Network/local.json`을 직접 읽습니다.
-- 파일이 없거나 형식이 틀리면 접속하지 않고 오류를 표시합니다. 기본 주소로 조용히 대체하지 않습니다.
+- 비밀 값은 넣지 않습니다. 플레이어가 볼 수 있다고 가정합니다.
+- 어떤 설정을 쓸지는 빌드 정보(`n3.v1.BuildInfo`)가 정합니다. 빌드 스크립트가 `StreamingAssets/BuildInfo.pb`에 버전, 대상(client/server), 접속 설정 이름을 기록합니다.
+- 코드: `NetworkProfiles.LoadActive()` (Shared/Config). 에디터 플레이는 항상 `local`을 씁니다.
+- 설정 파일이 없거나 검사에 실패하면 예외를 냅니다. 기본 주소로 조용히 대체하지 않습니다. 빌드 스크립트가 빌드 전에 같은 검사를 하므로 잘못된 설정은 빌드 단계에서 막힙니다.
+- 빌드에는 바이너리로 변환되어 들어가므로 빌드 후 주소를 파일로 고칠 수 없습니다. 다른 주소가 필요하면 설정 파일을 고쳐 다시 빌드합니다.
 
-### 4.2 빌드 인자
+### 4.2 빌드 스크립트 (2026-12-07 구현)
+
+`Assets/3.Script/Editor/Build/N3Build.cs`
+
+| 실행 방법 | 내용 |
+| --- | --- |
+| 메뉴 **N3 > 빌드 > 클라이언트 (local)** | Windows 클라이언트, 로컬 서버 접속 → `Builds/Client-local/GRAFTWAKE.exe` |
+| 메뉴 **N3 > 빌드 > 클라이언트 (cloud)** | Windows 클라이언트, 클라우드 접속 → `Builds/Client-cloud/GRAFTWAKE.exe` |
+| 메뉴 **N3 > 빌드 > 전투 서버 (Linux)** | Linux Dedicated Server → `Builds/Server/GRAFTWAKEServer.x86_64` |
+| 명령줄·CI | `-executeMethod N3.EditorTools.N3Build.BuildFromCommandLine` + 아래 인자 |
 
 ```text
 -n3Target client|server     (기본 client)
 -n3Network local|cloud      (client에서만 사용, 기본 local)
+-n3Version <버전>            (기본 local-<날짜>-<시각>, CI는 0.1.<빌드 번호> 예정)
+-n3Output <실행 파일 경로>    (기본 위 표의 Builds/ 경로)
 ```
 
-- 빌드 스크립트(`Assets/Editor/Build/`, 후속 작업)가 `-n3Network` 값으로 설정 파일을 복사하고, `-n3Target server`면 빌드 대상을 Linux Dedicated Server로 바꿉니다.
-- 클라이언트 빌드 버전 문자열에 프로필을 붙입니다 (예: `0.1.<빌드번호>-cloud`, `local-<날짜>-<시각>-local`). 어느 서버용 빌드인지 실행파일만 보고 구분하기 위함입니다.
+- 씬은 Build Profiles의 Scene List에서 켜진 씬을 씁니다.
+- 빌드 동안만 `PlayerSettings.bundleVersion`을 바꾸고 끝나면 되돌립니다. `BuildInfo.pb`와 콘텐츠 변환 결과도 빌드 후 지웁니다.
+- Unity 기본 Build 버튼으로 빌드하면 빌드 정보가 없어 실행할 수 없는 결과물이 나오므로, 이 스크립트를 거치지 않은 빌드는 실패시킵니다.
+- 명령줄 빌드는 성공하면 종료 코드 0, 실패하면 1로 Unity를 끝냅니다.
+- 어느 서버용인지는 버전 문자열이 아니라 `BuildInfo.network_profile`로 구분합니다.
+- 빌드하면 Unity가 빌드와 상관없는 설정 파일을 바꿔 둘 수 있습니다. 커밋 전에 되돌립니다.
+  - `UnityConnectSettings.asset`(`m_Enabled` 0→1), `ShaderGraphSettings.asset`(줄바꿈만), URP 설정(`Assets/2.Model/PIpeLine/Settings/*`)의 셰이더 사전 필터 값, `GraphicsSettings.asset`
+  - `ProjectSettings.asset`의 `bundleVersion`은 빌드 스크립트가 빌드 후 되돌려 저장합니다.
 
 ### 4.3 전투 서버 설정 (환경 변수)
 
@@ -318,25 +332,34 @@ GRAFTWAKE/
 - 기반 이미지는 Ubuntu 최소 이미지에 `ca-certificates`만 추가하고, root가 아닌 사용자로 실행합니다. 7777/udp를 엽니다.
 - 실행 인자: `-batchmode -nographics -logFile -` (로그를 표준 출력으로 보내 `docker logs`로 확인).
 
-### 7.2 로컬 compose
+### 7.2 로컬 Docker 테스트 (2026-12-07 구현)
 
-N3_Server의 `docker-compose.yml`에 `battle` 서비스를 추가합니다.
+로컬 테스트는 대부분 이 방식으로 합니다. 메인 서버, MongoDB, 전투 서버를 모두 Docker에 띄우고, 클라이언트는 에디터나 local 빌드로 접속합니다.
 
-```yaml
-  battle:
-    build: ../GRAFTWAKE/Docker/BattleServer   # 컨텍스트 경로는 구현 때 확정
-    ports:
-      - "7777:7777/udp"
-    environment:
-      MAIN_SERVER_URL: http://server:3000
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-internal-key}
-    depends_on:
-      - server
+```mermaid
+flowchart LR
+    U[Unity 메뉴<br/>N3 > 빌드 > 전투 서버 → 로컬 Docker] --> B[Builds/Server<br/>Linux 서버 빌드]
+    B --> C[docker compose --profile battle up -d --build]
+    C --> S[n3-server :3000]
+    C --> M[n3-mongo :27018]
+    C --> BT[n3-battle :7777/udp]
+    CL[에디터 플레이 또는<br/>클라이언트 local 빌드] -->|localhost:3000| S
+    CL -->|127.0.0.1:7777| BT
+    BT -->|http://server:3000<br/>x-internal-key| S
 ```
 
-- `server`와 같은 `INTERNAL_API_KEY` 표현을 써서 두 서비스의 값이 항상 같게 합니다.
-- 로컬 클라이언트(`local.json`)는 `localhost:3000`, `127.0.0.1:7777`로 접속합니다.
-- Unity 서버 빌드 결과가 없으면 `battle` 빌드가 실패합니다. 서버 개발을 하지 않는 사람을 위해 `battle`은 compose profile로 분리하는 것을 검토합니다.
+| 방법 | 내용 |
+| --- | --- |
+| Unity 메뉴 **N3 > 빌드 > 전투 서버 → 로컬 Docker** | 전투 서버를 빌드한 뒤 N3_Server 폴더에서 `docker compose --profile battle up -d --build` 실행 |
+| Unity 메뉴 **N3 > 빌드 > 로컬 Docker 중지** | `docker compose --profile battle down` (MongoDB 데이터 볼륨은 유지) |
+| N3_Server에서 `npm run docker:battle` | 이미 있는 서버 빌드로 이미지만 다시 만들어 띄움 |
+| 로그 | `docker logs -f n3-battle` |
+
+- `battle` 서비스는 N3_Server `docker-compose.yml`에 **profile `battle`** 로 들어 있습니다. Unity 서버 빌드가 없는 사람(서버 개발자 등)이 평소처럼 `docker compose up`을 해도 영향이 없습니다.
+- 이미지: `GRAFTWAKE/Docker/BattleServer/Dockerfile`, 빌드 컨텍스트는 `GRAFTWAKE/Builds/Server`. Burst 디버그 정보 폴더(`*_BurstDebugInformation_DoNotShip`)는 `Dockerfile.dockerignore`로 이미지에서 뺍니다.
+- `INTERNAL_API_KEY`는 `server`와 같은 표현(`${INTERNAL_API_KEY:-dev-internal-key}`)을 써서 두 서비스의 값이 항상 같습니다.
+- 클라이언트의 `local` 접속 설정(`localhost:3000`, `127.0.0.1:7777`)이 이 구성과 맞습니다. Docker 없이 `npm run dev`로 메인 서버만 띄워도 주소는 같습니다.
+- 전투 서버 시작 코드(5장 연결 흐름)는 아직 없으므로, 지금 컨테이너는 빈 씬으로 실행만 됩니다.
 
 ### 7.3 cloud
 
@@ -377,7 +400,7 @@ N3_Server의 `docker-compose.yml`에 `battle` 서비스를 추가합니다.
 
 1. ~~GRAFTWAKE 어셈블리 구성과 정리 작업 (3장, 8.2)~~ 2026-12-07 완료
 2. ~~Protobuf 복사 스크립트와 `Google.Protobuf.dll`, 콘텐츠 변환 (6장)~~ 2026-12-07 완료
-3. 빌드 스크립트: `-n3Target`, `-n3Network`, 설정 파일 (4장)
+3. ~~빌드 스크립트: `-n3Target`, `-n3Network`, 설정 파일 (4장)~~ 2026-12-07 완료
 4. 전투 서버 시작 코드와 내부 API 연결: setup → 입장 확인 → result (5장)
-5. Dockerfile과 compose `battle` 서비스 (7장)
+5. ~~Dockerfile과 compose `battle` 서비스 (7장)~~ 2026-12-07 완료 (로컬). 운영 compose는 클라우드 확정 후
 6. 클라이언트 GitHub CI (7.4)
