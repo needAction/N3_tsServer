@@ -11,7 +11,8 @@
     "proto": "node scripts/gen-proto.mjs",
     "proto:ts": "buf lint && buf generate",
     "proto:client": "node scripts/sync-proto-client.mjs",
-    "docker:battle": "docker compose --profile battle up -d --build"
+    "docker:battle": "docker compose --profile battle up -d --build",
+    "dev:room": "tsx scripts/dev-start-room.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",

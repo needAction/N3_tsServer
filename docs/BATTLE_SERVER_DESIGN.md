@@ -141,7 +141,8 @@ Server 어셈블리 코드는 Shared에서 직접 부를 수 없으므로 서버
 
 ```text
 GRAFTWAKE/Content/n3.v1.NetworkProfile/
-├─ local.json     로컬 Docker (localhost:3000, 127.0.0.1:7777)
+├─ local.json     내 PC의 로컬 Docker (localhost:3000, 127.0.0.1:7777)
+├─ team.json      다른 작업자가 개발자 PC의 로컬 Docker로 접속 (192.168.1.34:3000, :7777)
 └─ cloud.json     클라우드 (주소 미정이라 비어 있음 → cloud 빌드는 실패함)
 ```
 
@@ -172,13 +173,14 @@ GRAFTWAKE/Content/n3.v1.NetworkProfile/
 | 실행 방법 | 내용 |
 | --- | --- |
 | 메뉴 **N3 > 빌드 > 클라이언트 (local)** | Windows 클라이언트, 로컬 서버 접속 → `Builds/Client-local/GRAFTWAKE.exe` |
+| 메뉴 **N3 > 빌드 > 클라이언트 (team: 개발자 PC Docker)** | Windows 클라이언트, 개발자 PC 접속 → `Builds/Client-team/GRAFTWAKE.exe` (다른 작업자에게 전달) |
 | 메뉴 **N3 > 빌드 > 클라이언트 (cloud)** | Windows 클라이언트, 클라우드 접속 → `Builds/Client-cloud/GRAFTWAKE.exe` |
 | 메뉴 **N3 > 빌드 > 전투 서버 (Linux)** | Linux Dedicated Server → `Builds/Server/GRAFTWAKEServer.x86_64` |
 | 명령줄·CI | `-executeMethod N3.EditorTools.N3Build.BuildFromCommandLine` + 아래 인자 |
 
 ```text
 -n3Target client|server     (기본 client)
--n3Network local|cloud      (client에서만 사용, 기본 local)
+-n3Network local|team|cloud (client에서만 사용, 기본 local)
 -n3Version <버전>            (기본 local-<날짜>-<시각>, CI는 0.1.<빌드 번호> 예정)
 -n3Output <실행 파일 경로>    (기본 위 표의 Builds/ 경로)
 ```
@@ -191,6 +193,7 @@ GRAFTWAKE/Content/n3.v1.NetworkProfile/
 - 빌드하면 Unity가 빌드와 상관없는 설정 파일을 바꿔 둘 수 있습니다. 커밋 전에 되돌립니다.
   - `UnityConnectSettings.asset`(`m_Enabled` 0→1), `ShaderGraphSettings.asset`(줄바꿈만), URP 설정(`Assets/2.Model/PIpeLine/Settings/*`)의 셰이더 사전 필터 값, `GraphicsSettings.asset`
   - `ProjectSettings.asset`의 `bundleVersion`은 빌드 스크립트가 빌드 후 되돌려 저장합니다.
+- 전투 서버(Linux Dedicated Server)를 빌드하면 Unity가 에디터의 활성 플랫폼을 서버로 바꿔 둡니다. 그러면 에디터에서도 `UNITY_SERVER`가 정의되어 Client 어셈블리가 빠지므로, 빌드 스크립트가 빌드 후 원래 플랫폼으로 되돌립니다.
 
 ### 4.3 전투 서버 설정 (환경 변수)
 
@@ -232,6 +235,24 @@ sequenceDiagram
     M-->>B: 204
     B-->>C: 전투 종료 알림 후 연결 종료
 ```
+
+### 5.0 구현 위치 (2026-12-07)
+
+| 역할 | 파일 (GRAFTWAKE `Assets/3.Script/`) |
+| --- | --- |
+| 메시지 정의 | N3_Server `proto/n3/v1/battle.proto` (JoinBattleRequest/Response, BattleStart, BattleEnd) |
+| Mirror 메시지(Protobuf 바이트 본문), NetworkManager 생성 | `Shared/Network/BattleNetwork.cs` |
+| 환경 변수 | `Server/ServerSettings.cs` |
+| 내부 API (HttpClient) | `Server/MainServerApi.cs` |
+| 방 관리, 입장, 끊김, 결과 보고 | `Server/BattleServer.cs`, `Server/BattleRoom.cs` |
+| 입장 확인 | `Server/ServerBattleAuthenticator.cs` |
+| 서버 시작 (Dedicated Server 빌드에서만) | `Server/ServerNetworkManager.cs`의 `BattleServerBootstrap` |
+| 클라이언트 접속·재접속 | `Client/Battle/BattleClient.cs` |
+| 임시 접속 테스트 창 (cloud 빌드 제외, 로비 UI 후 삭제) | `Client/Battle/BattleConnectTester.cs` |
+| 테스트용 시작된 방 만들기 | N3_Server `npm run dev:room` |
+
+- 전투 결과는 `BattleServer.FinishAsync(room, winnerIds)`로 보고합니다. 전투 계산 코드가 생기면 여기서 호출합니다.
+- 아직 없는 것: 전투 계산, 플레이어 객체 생성, 처음 전원 접속 대기 시간 제한, 입장 요청 없이 붙어 있는 연결의 시간 제한.
 
 ### 5.1 입장 (Mirror Authenticator)
 
@@ -361,6 +382,24 @@ flowchart LR
 - 클라이언트의 `local` 접속 설정(`localhost:3000`, `127.0.0.1:7777`)이 이 구성과 맞습니다. Docker 없이 `npm run dev`로 메인 서버만 띄워도 주소는 같습니다.
 - 전투 서버 시작 코드(5장 연결 흐름)는 아직 없으므로, 지금 컨테이너는 빈 씬으로 실행만 됩니다.
 
+### 7.2.1 다른 작업자가 내 로컬 Docker로 접속 (team)
+
+```mermaid
+flowchart LR
+    T[다른 작업자 PC<br/>Client-team 빌드] -->|192.168.1.34:3000 TCP| S[개발자 PC Docker<br/>n3-server]
+    T -->|192.168.1.34:7777 UDP| B[n3-battle]
+    B --> S
+```
+
+1. 개발자 PC에서 로컬 Docker를 띄웁니다 (**N3 > 빌드 > 전투 서버 → 로컬 Docker**).
+2. **N3 > 빌드 > 클라이언트 (team: 개발자 PC Docker)** 로 빌드해 `Builds/Client-team` 폴더를 전달합니다.
+3. 테스트할 방은 `npm run dev:room`으로 만들고, 출력된 `room_id`와 플레이어 ID를 테스트 창에 넣습니다 (로비 UI 전까지 임시).
+
+- `team.json`의 주소는 개발자 PC의 사내망 IP(2026-12-07 기준 192.168.1.34)입니다. IP는 공유기(DHCP)가 바꿀 수 있습니다. 바뀌면 `team.json`을 고쳐 다시 빌드합니다. 공유기에서 이 PC의 IP를 고정하면 편합니다.
+- 같은 사내망(공유기)에 있어야 합니다. 밖에서 접속하려면 포트 포워딩이나 VPN(Tailscale 등)이 필요하며 별도로 정합니다.
+- Windows 방화벽이 TCP 3000, UDP 7777 수신을 막으면 접속되지 않습니다. 현재는 Docker Desktop Backend 수신 허용 규칙(공용 네트워크)이 있습니다.
+- 메인 서버 3000번이 사내망에 열리므로 `/internal` API도 사내망에서 호출할 수 있습니다. 개발용 기본 키(`dev-internal-key`) 대신 N3_Server `.env`에 `INTERNAL_API_KEY`를 임의 값으로 넣는 것을 권장합니다 (`.env`는 커밋하지 않음).
+
 ### 7.3 cloud
 
 - 운영 compose(`docker-compose.prod.yml`)에는 빌드 대신 이미지(`BATTLE_IMAGE`)를 지정합니다. `INTERNAL_API_KEY`는 N3_Server와 같은 방식으로 필수 값입니다.
@@ -401,6 +440,6 @@ flowchart LR
 1. ~~GRAFTWAKE 어셈블리 구성과 정리 작업 (3장, 8.2)~~ 2026-12-07 완료
 2. ~~Protobuf 복사 스크립트와 `Google.Protobuf.dll`, 콘텐츠 변환 (6장)~~ 2026-12-07 완료
 3. ~~빌드 스크립트: `-n3Target`, `-n3Network`, 설정 파일 (4장)~~ 2026-12-07 완료
-4. 전투 서버 시작 코드와 내부 API 연결: setup → 입장 확인 → result (5장)
+4. ~~전투 서버 시작 코드와 내부 API 연결: setup → 입장 확인 → result (5장)~~ 2026-12-07 구현 (전투 계산·결과 판정은 게임 기획 후)
 5. ~~Dockerfile과 compose `battle` 서비스 (7장)~~ 2026-12-07 완료 (로컬). 운영 compose는 클라우드 확정 후
 6. 클라이언트 GitHub CI (7.4)
