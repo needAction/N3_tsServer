@@ -12,6 +12,7 @@
     "proto:ts": "buf lint && buf generate",
     "proto:client": "node scripts/sync-proto-client.mjs",
     "docker:battle": "docker compose --profile battle up -d --build",
+    "docker:battle:pull": "docker compose --profile battle pull battle && docker compose --profile battle up -d",
     "dev:room": "tsx scripts/dev-start-room.ts"
   },
   "dependencies": {

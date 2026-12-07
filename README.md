@@ -112,6 +112,7 @@ N3_project/             ← 공통 상위 폴더
 | `npm run proto:ts` | TS 코드만 생성 (Docker 빌드에서 사용) |
 | `npm run proto:client` | C# 생성 코드를 `../GRAFTWAKE`(Unity)로 복사 (`npm run proto` 다음에 실행) |
 | `npm run docker:battle` | 메인 서버·MongoDB·전투 서버를 로컬 Docker에 띄움 (GRAFTWAKE 서버 빌드 필요, [설계 7.2](docs/BATTLE_SERVER_DESIGN.md#72-로컬-docker-테스트-2026-12-07-구현)) |
+| `npm run docker:battle:pull` | CI가 만든 전투 서버 이미지(`.env`의 `BATTLE_IMAGE`)를 받아 로컬 Docker에 띄움 (Unity 불필요) |
 | `npm run dev:room` | 개발용: 두 플레이어(p1, p2)로 시작된 방을 만들고 `room_id` 출력 (전투 서버 접속 테스트용) |
 
 ## HTTP API

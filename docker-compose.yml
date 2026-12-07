@@ -17,13 +17,15 @@ services:
 
   # 전투 서버 (GRAFTWAKE Unity Linux Dedicated Server).
   # Unity 서버 빌드 결과(../GRAFTWAKE/Builds/Server)가 있어야 하므로 profile 로 분리했습니다. 평소 docker compose up 에는 포함되지 않습니다.
-  # 실행: docker compose --profile battle up -d --build  (또는 Unity 메뉴 N3 > 빌드 > 전투 서버 → 로컬 Docker)
+  # 실행 방법 두 가지 (설계 문서 7.2)
+  #  - 내 PC에서 빌드: docker compose --profile battle up -d --build  (또는 Unity 메뉴 N3 > 빌드 > 전투 서버 → 로컬 Docker)
+  #  - CI 이미지 받기: .env 에 BATTLE_IMAGE=ghcr.io/lkhwcf-arch/graftwake-battle:<태그> 를 넣고 npm run docker:battle:pull
   battle:
     profiles: ["battle"]
     build:
       context: ../GRAFTWAKE/Builds/Server
       dockerfile: ../../Docker/BattleServer/Dockerfile
-    image: n3-battle:local
+    image: ${BATTLE_IMAGE:-n3-battle:local}
     container_name: n3-battle
     ports:
       - "7777:7777/udp"   # 로컬 클라이언트(local 접속 설정)가 127.0.0.1:7777 로 접속

@@ -406,10 +406,38 @@ flowchart LR
 - 클라우드 방화벽에서 UDP 7777을 엽니다. 메인 서버 3000은 지금처럼 HTTPS 앞단 뒤에 둡니다.
 - 이미지 저장소와 배포 방식은 클라우드가 정해지면 확정합니다.
 
-### 7.4 클라이언트 CI
+### 7.4 GitHub CI (2026-12-07 작성)
 
-- GitHub Actions + game-ci `unity-builder@v4`로 Windows 클라이언트를 빌드합니다. Unity 6000.3.x는 `containerRegistryImageVersion: 4`가 필요합니다 (인귀 CI에서 확인).
-- 실행할 때 `local` / `cloud`를 입력으로 고르고, 빌드 인자 `-n3Network`로 넘깁니다.
+`GRAFTWAKE/.github/workflows/build.yml`. Actions 탭에서 **GRAFTWAKE 빌드**를 수동 실행합니다. Unity를 켜지 않고 서버·클라이언트를 만들 수 있습니다.
+
+| 입력 | 값 |
+| --- | --- |
+| `target` | `client`(Windows 클라이언트) / `server`(전투 서버 Docker 이미지) / `both` |
+| `network` | 클라이언트 접속 설정 `local` / `team` / `cloud` (server만 빌드할 때는 무시) |
+
+```mermaid
+flowchart LR
+    R[Actions에서 실행] --> S{target}
+    S -->|client| C[game-ci Windows 빌드<br/>-n3Target client -n3Network X] --> A[Artifact<br/>GRAFTWAKE-Client-X-버전<br/>7일 보관]
+    S -->|server| L[game-ci Linux Dedicated Server 빌드<br/>-n3Target server] --> I[Docker 이미지 → GHCR<br/>ghcr.io/lkhwcf-arch/graftwake-battle]
+    I --> P[내 PC: npm run docker:battle:pull]
+```
+
+- 버전: `0.1.<실행 번호>` (`-n3Version`).
+- 시크릿: `UNITY_EMAIL`, `UNITY_PASSWORD`, `UNITY_LICENSE` (인귀와 같은 Unity 계정). 조직 시크릿으로 두 저장소에 공유할 수 있습니다. 없으면 첫 단계에서 이름을 알려주고 멈춥니다. GHCR 업로드는 자동 토큰(`GITHUB_TOKEN`)을 씁니다.
+- game-ci 이미지: Unity 6.3은 `containerRegistryImageVersion: 4`. 서버는 `StandaloneLinux64`(linux-il2cpp 이미지)로 실행하며, 이 이미지에는 Linux Dedicated Server 모듈이 함께 설치됩니다 (game-ci docker 이미지 정의에서 확인).
+- 이미지 태그: `0.1.<실행 번호>`, `sha-<커밋 12자리>`, 브랜치 이름, 기본 브랜치(Dev)에서 실행하면 `latest`.
+- Unity `Library` 폴더를 플랫폼별로 캐시해 두 번째 빌드부터 빨라집니다.
+- 수동 실행 버튼은 워크플로 파일이 **기본 브랜치(Dev)** 에 있어야 Actions 화면에 나타납니다. 나타난 뒤에는 실행할 브랜치를 고를 수 있습니다.
+
+**CI 이미지를 내 PC Docker에 반영**
+
+1. GHCR 이미지가 비공개이므로 처음 한 번 로그인합니다: `docker login ghcr.io` (사용자 이름: GitHub 계정, 비밀번호: `read:packages` 권한의 Personal Access Token).
+2. N3_Server `.env`에 `BATTLE_IMAGE=ghcr.io/lkhwcf-arch/graftwake-battle:latest`(또는 특정 버전 태그)를 넣습니다.
+3. N3_Server에서 `npm run docker:battle:pull`: 이미지를 받아 전투 서버를 다시 띄웁니다. Unity가 필요 없습니다.
+
+- `BATTLE_IMAGE`가 없으면 지금처럼 내 PC 빌드(`n3-battle:local`)를 씁니다.
+- 메인 서버(N3_Server)만 바뀐 경우에는 Unity 빌드가 필요 없습니다 (`docker compose up -d --build`).
 
 ## 8. 미정 사항과 후속 작업
 
@@ -442,4 +470,4 @@ flowchart LR
 3. ~~빌드 스크립트: `-n3Target`, `-n3Network`, 설정 파일 (4장)~~ 2026-12-07 완료
 4. ~~전투 서버 시작 코드와 내부 API 연결: setup → 입장 확인 → result (5장)~~ 2026-12-07 구현 (전투 계산·결과 판정은 게임 기획 후)
 5. ~~Dockerfile과 compose `battle` 서비스 (7장)~~ 2026-12-07 완료 (로컬). 운영 compose는 클라우드 확정 후
-6. 클라이언트 GitHub CI (7.4)
+6. ~~클라이언트·전투 서버 GitHub CI (7.4)~~ 2026-12-07 작성 (시크릿 등록 후 첫 실행 확인 필요)
