@@ -14,7 +14,8 @@
     "docker:battle": "docker compose --profile battle up -d --build",
     "docker:battle:pull": "docker compose --profile battle pull battle && docker compose --profile battle up -d",
     "dev:room": "tsx scripts/dev-start-room.ts",
-    "docs:openapi": "tsx scripts/export-openapi.ts"
+    "docs:openapi": "tsx scripts/export-openapi.ts",
+    "content:check": "tsx scripts/check-content.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",

@@ -1,10 +1,16 @@
 import { config } from './config/index.js';
+import { loadContent, setContent } from './content/store.js';
 import { connectMongo, closeMongo } from './db/mongo.js';
 import { buildServer } from './http/server.js';
 import { setStartedRoomStore } from './matchmaking/rooms.js';
 import { ensureStartedRoomIndexes, mongoStartedRoomStore, restoreStartedRooms } from './matchmaking/startedRooms.js';
 
 async function main() {
+  // 기획 콘텐츠를 먼저 읽고 검사한다. 틀린 곳이 있으면 DB 에 붙기 전에 종료 (오류 목록 출력)
+  const loaded = await loadContent(config.contentDir);
+  setContent(loaded);
+  console.log(`[content] ${loaded.size} item(s) from ${config.contentDir}`, loaded.summary());
+
   await connectMongo();
 
   // 시작된 방: 저장소 연결 후, 재시작 전에 진행 중이던 방을 되살린다 (docs/DEPLOYMENT.md 3.1)

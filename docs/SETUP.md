@@ -201,6 +201,7 @@ docker compose -f docker-compose.battle.prod.yml --env-file .env.battle up -d
 | `MONGO_URI` | 로컬 | `mongodb://localhost:27017` | MongoDB 접속 주소 (Docker에서는 compose가 자동 설정) |
 | `MONGO_DB` | 전체 | `n3` | 데이터베이스 이름 |
 | `DOCS_ENABLED` | 전체 | 로컬 켜짐 / 로컬 Docker 켜짐 / 클라우드 꺼짐 | `/docs` API 문서(Swagger UI) 노출. 비워 두면 `NODE_ENV=production`일 때만 꺼짐 |
+| `CONTENT_DIR` | 전체 | 저장소 `content/` (Docker 이미지는 `/app/content`) | 기획 콘텐츠 JSON 폴더. 보통 비워 둠 ([content/README.md](../content/README.md)) |
 | `INTERNAL_API_KEY` | 전체 | 로컬 `dev-internal-key` / 클라우드 없음 (필수) | 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API가 모두 거부됨 |
 | `SERVER_IMAGE` | 클라우드 | 없음 (필수) | 실행할 서버 이미지 주소 |
 | `MONGO_USER` | 클라우드 | 없음 (필수) | MongoDB 관리자 아이디 |

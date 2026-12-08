@@ -140,7 +140,16 @@ flowchart LR
     JSON -- "에디터 플레이: JSON 그대로" --> STORE["ContentStore.Load"]
     JSON -- "빌드 때 ContentBuilder" --> PBF["StreamingAssets/Content/*.pb"]
     PBF -- "빌드 결과에서" --> STORE
+
+    SJSON["N3_Server/content/<br/>메시지이름/이름.json<br/>기획 데이터"]
+    SJSON -- "메인 서버 시작 시 읽기·검사" --> MEM["메인 서버 메모리"]
+    MEM -- "매칭 성공 시 가공" --> MI["MapInfo → BattleSetup.map<br/>전투 서버로"]
 ```
+
+| 콘텐츠 위치 | 쓰는 곳 | 바꾸면 |
+| --- | --- | --- |
+| N3_Server `content/` | 메인 서버 (맵·스테이지 등을 가공해 전투 서버로 전달) | 메인 서버만 재배포 |
+| GRAFTWAKE `Content/` | 클라이언트·전투 서버 (접속 설정 등 빌드에 들어가는 데이터) | Unity 다시 빌드 |
 
 | 구분 | 포맷 |
 | --- | --- |

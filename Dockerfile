@@ -15,6 +15,8 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+# 기획 콘텐츠: 서버 시작 시 읽고 검사한다 (src/content/store.ts)
+COPY content ./content
 USER node
 EXPOSE 3000
 CMD ["node", "dist/index.js"]
