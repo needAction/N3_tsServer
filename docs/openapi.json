@@ -1,0 +1,1078 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "N3 Server API",
+    "version": "0.1.0",
+    "description": "N3 메인 서버 API (개발용 문서).\n\n### 형식\n- 모든 요청·응답 본문은 **`application/x-protobuf`** (protobuf 바이너리)입니다. JSON 이 아닙니다.\n- 아래 스키마는 `.proto` 메시지 구조를 보여 주기 위한 것이며, 필드명은 `.proto` 의 필드명, `field N` 은 필드 번호입니다.\n  enum 은 바이너리에서 숫자로 전송됩니다.\n- 실패 응답은 HTTP 상태 코드와 함께 `n3.v1.ErrorResponse` 를 돌려줍니다. 204 는 본문이 없습니다.\n- 요청 본문이 올바른 protobuf 가 아니면 현재 500 (`internal error`) 이 반환됩니다.\n\n### Swagger UI 제약\nSwagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).\nPOST 는 각 API 설명의 바이너리 예시를 쓰세요. `npx protoc` 는 이 저장소의 devDependency 이며 저장소 루트에서 실행합니다.\n\n### 내부 API\n`/internal/*` 는 전투 동기화 서버 전용이며 `x-internal-key` 헤더가 필요합니다 (서버의 `INTERNAL_API_KEY` 와 같은 값)."
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "상태 확인"
+    },
+    {
+      "name": "auth",
+      "description": "회원가입, 로그인"
+    },
+    {
+      "name": "rooms",
+      "description": "커스텀 룸 (2인)"
+    },
+    {
+      "name": "invites",
+      "description": "초대 매칭"
+    },
+    {
+      "name": "internal",
+      "description": "전투 동기화 서버 전용. `x-internal-key` 헤더 필요"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "서버 상태 확인",
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.HealthResponse`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "회원가입",
+        "description": "결과는 항상 200 이고 응답의 `error` 로 구분한다: 0 성공, 1 이미 있는 아이디, 2 아이디 형식 틀림, 3 비밀번호 형식 틀림. 아이디는 4~20자 영문·숫자·밑줄(대소문자 구분), 비밀번호는 8~64자. 비밀번호는 scrypt 해시로만 저장한다.\n\n**요청 예시** `n3.v1.RegisterRequest { id: \"alice\" password: \"password123\" }`\n\n바이너리(hex, 20 bytes): `0a 05 61 6c 69 63 65 12 0b 70 61 73 73 77 6f 72 64 31 32 33`\n\n```sh\necho 'id: \"alice\" password: \"password123\"' \\\n  | npx protoc -I proto --encode=n3.v1.RegisterRequest n3/v1/auth.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/auth/register \\\n  | npx protoc -I proto --decode=n3.v1.RegisterResponse n3/v1/auth.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.RegisterRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.RegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.RegisterResponse`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.RegisterResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "로그인",
+        "description": "결과는 항상 200 이고 응답의 `error` 로 구분한다: 0 성공, 1 없는 아이디, 2 비밀번호 틀림. 토큰은 아직 없다 (방 API 는 player_id 를 그대로 믿는다).\n\n**요청 예시** `n3.v1.LoginRequest { id: \"alice\" password: \"password123\" }`\n\n바이너리(hex, 20 bytes): `0a 05 61 6c 69 63 65 12 0b 70 61 73 73 77 6f 72 64 31 32 33`\n\n```sh\necho 'id: \"alice\" password: \"password123\"' \\\n  | npx protoc -I proto --encode=n3.v1.LoginRequest n3/v1/auth.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/auth/login \\\n  | npx protoc -I proto --decode=n3.v1.LoginResponse n3/v1/auth.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.LoginRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.LoginResponse`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.LoginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "입장 가능한 방 목록 (WAITING, 정원 미달)",
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.RoomList`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.RoomList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/create": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "방 만들기 (만든 사람이 방장)",
+        "description": "**요청 예시** `n3.v1.PlayerRequest { player_id: \"alice\" }`\n\n바이너리(hex, 7 bytes): `0a 05 61 6c 69 63 65`\n\n```sh\necho 'player_id: \"alice\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/create \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.PlayerRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.Room`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음 / 이미 대기 중인 방에 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/join": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "방 입장 (입장 유저는 미준비 상태)",
+        "description": "**요청 예시** `n3.v1.JoinRoomRequest { player_id: \"bob\" room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 14 bytes): `0a 03 62 6f 62 12 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'player_id: \"bob\" room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.JoinRoomRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/join \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.JoinRoomRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.JoinRoomRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.Room`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음 / 이미 대기 중인 방에 있음 / 방이 가득 참",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 방이 없거나 이미 시작됨",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/ready": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "입장 유저의 준비 / 준비 취소",
+        "description": "준비 상태만 바꾸며 방은 WAITING 을 유지한다. 준비하면 응답의 `can_start` 가 true 가 된다. 방장은 준비 요청을 보내지 않는다. 시작된 방에 보내면 변경 없이 방을 돌려준다.\n\n**요청 예시** `n3.v1.SetReadyRequest { player_id: \"bob\" ready: true }`\n\n바이너리(hex, 7 bytes): `0a 03 62 6f 62 10 01`\n\n```sh\necho 'player_id: \"bob\" ready: true' \\\n  | npx protoc -I proto --encode=n3.v1.SetReadyRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/ready \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.SetReadyRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.SetReadyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.Room`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음 / 방장이 요청함",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 방에 있지 않음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/start": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "방장 전용 게임 시작",
+        "description": "서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 STARTED 로 바꾸고 맵을 한 번 생성한다. 이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). 응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 room_id 로 전투 서버에 접속해 맵을 받는다. 전투 서버는 `/internal/battles/setup` 으로 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.\n\n**요청 예시** `n3.v1.PlayerRequest { player_id: \"alice\" }`\n\n바이너리(hex, 7 bytes): `0a 05 61 6c 69 63 65`\n\n```sh\necho 'player_id: \"alice\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/start \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.PlayerRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.Room`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: 방장이 아님 (입장 유저의 시작 요청)",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 방에 있지 않음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: 정원 미달 (방장 혼자) / 입장 유저가 준비하지 않음 (미준비, 준비 취소, 퇴장 직후)",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/mine": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "내 방 상태 (1~3초 폴링용)",
+        "description": "Unity 는 이 응답의 `state`, `can_start` 로 화면을 갱신한다. STARTED 가 되면 room_id 로 전투 서버에 접속한다.\n\n**요청 예시** `n3.v1.PlayerRequest { player_id: \"alice\" }`\n\n바이너리(hex, 7 bytes): `0a 05 61 6c 69 63 65`\n\n```sh\necho 'player_id: \"alice\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/mine \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.PlayerRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.Room`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 방에 있지 않음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/leave": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "방 나가기. 방장이 나가면 방 삭제",
+        "description": "방에 없어도 204.\n\n**요청 예시** `n3.v1.PlayerRequest { player_id: \"bob\" }`\n\n바이너리(hex, 5 bytes): `0a 03 62 6f 62`\n\n```sh\necho 'player_id: \"bob\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/leave\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.PlayerRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content (응답 본문 없음)"
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "초대 보내기 (30초 후 만료)",
+        "description": "**요청 예시** `n3.v1.InviteRequest { player_id: \"alice\" target_id: \"bob\" }`\n\n바이너리(hex, 12 bytes): `0a 05 61 6c 69 63 65 12 03 62 6f 62`\n\n```sh\necho 'player_id: \"alice\" target_id: \"bob\"' \\\n  | npx protoc -I proto --encode=n3.v1.InviteRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/invites \\\n  | npx protoc -I proto --decode=n3.v1.Invite n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.InviteRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.InviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.Invite`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.Invite"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음 / target_id 가 비었거나 자기 자신",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/list": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "받은 초대 목록 (로비 폴링용)",
+        "description": "**요청 예시** `n3.v1.PlayerRequest { player_id: \"bob\" }`\n\n바이너리(hex, 5 bytes): `0a 03 62 6f 62`\n\n```sh\necho 'player_id: \"bob\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/invites/list \\\n  | npx protoc -I proto --decode=n3.v1.InviteList n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.PlayerRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.InviteList`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.InviteList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/accept": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "초대 수락. 두 사람의 방이 만들어지고 바로 시작",
+        "description": "**요청 예시** `n3.v1.AcceptInviteRequest { player_id: \"bob\" invite_id: \"INVITE_ID\" }`\n\n바이너리(hex, 16 bytes): `0a 03 62 6f 62 12 09 49 4e 56 49 54 45 5f 49 44`\n\n```sh\necho 'player_id: \"bob\" invite_id: \"INVITE_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.AcceptInviteRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/invites/accept \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.AcceptInviteRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.AcceptInviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.Room`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: player_id 가 비어 있음 / 초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 초대가 없거나 만료됨",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/battles/setup": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "[전투 서버] 참가자 명단과 맵 조회 (맵의 유일한 전달 경로)",
+        "description": "**요청 예시** `n3.v1.BattleSetupRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `0a 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleSetupRequest n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3000/internal/battles/setup \\\n  | npx protoc -I proto --decode=n3.v1.BattleSetup n3/v1/internal.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.BattleSetupRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.BattleSetupRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.BattleSetup`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.BattleSetup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: x-internal-key 헤더가 없거나 틀림",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 시작된 방이 없음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/battles/result": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "[전투 서버] 전투 결과 보고",
+        "description": "방마다 한 건만 저장된다. 같은 결과(승자 집합이 같음)를 다시 보내면 204.\n\n**요청 예시** `n3.v1.BattleResult { room_id: \"ROOM_ID\" winner_ids: \"alice\" }`\n\n바이너리(hex, 16 bytes): `0a 07 52 4f 4f 4d 5f 49 44 12 05 61 6c 69 63 65`\n\n```sh\necho 'room_id: \"ROOM_ID\" winner_ids: \"alice\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleResult n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3000/internal/battles/result\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.BattleResult` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.BattleResult"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content (응답 본문 없음)"
+          },
+          "400": {
+            "description": "Bad Request: 승자가 방 참가자가 아님",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: x-internal-key 헤더가 없거나 틀림",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 시작된 방도 저장된 결과도 없음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: 이미 다른 결과가 저장됨",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "n3.v1.ErrorResponse": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.ErrorResponse` (proto/n3/v1/common.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.ErrorCode"
+              }
+            ],
+            "description": "field 1"
+          },
+          "message": {
+            "type": "string",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.ErrorResponse"
+      },
+      "n3.v1.ErrorCode": {
+        "type": "string",
+        "enum": [
+          "ERROR_CODE_UNSPECIFIED",
+          "ERROR_CODE_BAD_REQUEST",
+          "ERROR_CODE_UNAUTHORIZED",
+          "ERROR_CODE_NOT_FOUND",
+          "ERROR_CODE_INTERNAL"
+        ],
+        "description": "enum n3.v1.ErrorCode: ERROR_CODE_UNSPECIFIED=0, ERROR_CODE_BAD_REQUEST=1, ERROR_CODE_UNAUTHORIZED=2, ERROR_CODE_NOT_FOUND=3, ERROR_CODE_INTERNAL=4"
+      },
+      "n3.v1.HealthResponse": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.HealthResponse` (proto/n3/v1/common.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "server_time_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.HealthResponse"
+      },
+      "n3.v1.RegisterRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.RegisterRequest` (proto/n3/v1/auth.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "password": {
+            "type": "string",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.RegisterRequest"
+      },
+      "n3.v1.RegisterResponse": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.RegisterResponse` (proto/n3/v1/auth.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "error": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.RegisterError"
+              }
+            ],
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.RegisterResponse"
+      },
+      "n3.v1.RegisterError": {
+        "type": "string",
+        "enum": [
+          "REGISTER_ERROR_UNSPECIFIED",
+          "REGISTER_ERROR_ID_TAKEN",
+          "REGISTER_ERROR_INVALID_ID",
+          "REGISTER_ERROR_INVALID_PASSWORD"
+        ],
+        "description": "enum n3.v1.RegisterError: REGISTER_ERROR_UNSPECIFIED=0, REGISTER_ERROR_ID_TAKEN=1, REGISTER_ERROR_INVALID_ID=2, REGISTER_ERROR_INVALID_PASSWORD=3"
+      },
+      "n3.v1.LoginRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.LoginRequest` (proto/n3/v1/auth.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "password": {
+            "type": "string",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.LoginRequest"
+      },
+      "n3.v1.LoginResponse": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.LoginResponse` (proto/n3/v1/auth.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "error": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.LoginError"
+              }
+            ],
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.LoginResponse"
+      },
+      "n3.v1.LoginError": {
+        "type": "string",
+        "enum": [
+          "LOGIN_ERROR_UNSPECIFIED",
+          "LOGIN_ERROR_INVALID_ID",
+          "LOGIN_ERROR_INVALID_PASSWORD"
+        ],
+        "description": "enum n3.v1.LoginError: LOGIN_ERROR_UNSPECIFIED=0, LOGIN_ERROR_INVALID_ID=1, LOGIN_ERROR_INVALID_PASSWORD=2"
+      },
+      "n3.v1.RoomList": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.RoomList` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.Room"
+            },
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.RoomList"
+      },
+      "n3.v1.Room": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.Room` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "room_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "host_id": {
+            "type": "string",
+            "description": "field 2"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.RoomMember"
+            },
+            "description": "field 3"
+          },
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.RoomState"
+              }
+            ],
+            "description": "field 4"
+          },
+          "can_start": {
+            "type": "boolean",
+            "description": "field 7"
+          }
+        },
+        "x-protobuf-message": "n3.v1.Room"
+      },
+      "n3.v1.RoomMember": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.RoomMember` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.RoomMember"
+      },
+      "n3.v1.RoomState": {
+        "type": "string",
+        "enum": [
+          "ROOM_STATE_UNSPECIFIED",
+          "ROOM_STATE_WAITING",
+          "ROOM_STATE_STARTED"
+        ],
+        "description": "enum n3.v1.RoomState: ROOM_STATE_UNSPECIFIED=0, ROOM_STATE_WAITING=1, ROOM_STATE_STARTED=2"
+      },
+      "n3.v1.PlayerRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerRequest"
+      },
+      "n3.v1.JoinRoomRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.JoinRoomRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "room_id": {
+            "type": "string",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.JoinRoomRequest"
+      },
+      "n3.v1.SetReadyRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.SetReadyRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.SetReadyRequest"
+      },
+      "n3.v1.InviteRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.InviteRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "target_id": {
+            "type": "string",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.InviteRequest"
+      },
+      "n3.v1.Invite": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.Invite` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "invite_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "from_id": {
+            "type": "string",
+            "description": "field 2"
+          },
+          "to_id": {
+            "type": "string",
+            "description": "field 3"
+          }
+        },
+        "x-protobuf-message": "n3.v1.Invite"
+      },
+      "n3.v1.InviteList": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.InviteList` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "invites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.Invite"
+            },
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.InviteList"
+      },
+      "n3.v1.AcceptInviteRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.AcceptInviteRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "invite_id": {
+            "type": "string",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.AcceptInviteRequest"
+      },
+      "n3.v1.BattleSetupRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.BattleSetupRequest` (proto/n3/v1/internal.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "room_id": {
+            "type": "string",
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.BattleSetupRequest"
+      },
+      "n3.v1.BattleSetup": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.BattleSetup` (proto/n3/v1/internal.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "room_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "player_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "field 2"
+          },
+          "map": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MapInfo"
+              }
+            ],
+            "description": "field 4"
+          }
+        },
+        "x-protobuf-message": "n3.v1.BattleSetup"
+      },
+      "n3.v1.MapInfo": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MapInfo` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {},
+        "x-protobuf-message": "n3.v1.MapInfo"
+      },
+      "n3.v1.BattleResult": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.BattleResult` (proto/n3/v1/internal.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "room_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "winner_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.BattleResult"
+      }
+    },
+    "securitySchemes": {
+      "internalKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-internal-key",
+        "description": "전투 동기화 서버와 공유하는 내부 API 키 (서버 환경 변수 INTERNAL_API_KEY)"
+      }
+    }
+  }
+}

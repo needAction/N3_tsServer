@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// 클라이언트 <-> 메인 서버: 회원가입, 로그인.
+// 결과는 HTTP 200 + 응답의 error 로 알린다 (0 = 성공). 요청 본문이 protobuf 가 아닐 때만 HTTP 오류.
+// 토큰(로그인 후 신원 확인)은 아직 없다. 방 API 와 전투 서버 입장은 여전히 player_id 를 그대로 믿는다.
+
+// POST /auth/register 요청
+message RegisterRequest {
+  string id = 1;       // 4~20자, 영문·숫자·밑줄(_). 대소문자 구분
+  string password = 2; // 8~64자
+}
+
+enum RegisterError {
+  REGISTER_ERROR_UNSPECIFIED = 0;      // 오류 없음 = 가입 성공
+  REGISTER_ERROR_ID_TAKEN = 1;         // 이미 있는 아이디
+  REGISTER_ERROR_INVALID_ID = 2;       // 아이디 형식이 틀림
+  REGISTER_ERROR_INVALID_PASSWORD = 3; // 비밀번호 형식이 틀림
+}
+
+// POST /auth/register 응답
+message RegisterResponse {
+  RegisterError error = 1;
+}
+
+// POST /auth/login 요청
+message LoginRequest {
+  string id = 1;
+  string password = 2;
+}
+
+enum LoginError {
+  LOGIN_ERROR_UNSPECIFIED = 0;      // 오류 없음 = 로그인 성공
+  LOGIN_ERROR_INVALID_ID = 1;       // 없는 아이디
+  LOGIN_ERROR_INVALID_PASSWORD = 2; // 비밀번호가 틀림
+}
+
+// POST /auth/login 응답
+message LoginResponse {
+  LoginError error = 1;
+}

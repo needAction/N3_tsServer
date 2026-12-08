@@ -87,11 +87,19 @@ describe('Swagger UI / OpenAPI', () => {
 
   test('문서의 경로 목록 = 실제 라우트 (/docs 제외)', () => {
     const actual = [...registered].sort();
-    assert.equal(actual.length, 13);
+    assert.equal(actual.length, 15);
     const documented = DOCUMENTED_ROUTES.map((r) => `${r.method} ${r.path}`).sort();
     assert.deepEqual(documented, actual);
     for (const r of DOCUMENTED_ROUTES) assert.ok(doc.paths[r.path][r.method.toLowerCase()], `${r.method} ${r.path}`);
   });
+});
+
+test('docs/openapi.json 이 최신이다 (다르면 npm run docs:openapi 후 커밋)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { OPENAPI_FILE, renderOpenApi } = await import('../scripts/export-openapi.js');
+  // Windows Git 체크아웃은 CRLF 일 수 있으므로 줄바꿈은 무시하고 비교
+  const saved = readFileSync(OPENAPI_FILE, 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(saved, renderOpenApi(), 'docs/openapi.json 이 오래됨: npm run docs:openapi');
 });
 
 test('docs: false 이면 /docs, /docs/json 이 없다', async () => {

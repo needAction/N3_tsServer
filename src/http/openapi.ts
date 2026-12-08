@@ -3,6 +3,12 @@
 // - 경로별 상태 코드와 설명만 손으로 관리한다. 라우트를 추가하면 OPERATIONS 에도 추가해야 한다 (test/openapi.test.ts 가 확인).
 import type { StaticDocumentSpec } from '@fastify/swagger';
 import { create, ScalarType, toBinary, type DescEnum, type DescField, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+import {
+  LoginRequestSchema,
+  LoginResponseSchema,
+  RegisterRequestSchema,
+  RegisterResponseSchema,
+} from '../generated/n3/v1/auth_pb.js';
 import { ErrorResponseSchema, HealthResponseSchema } from '../generated/n3/v1/common_pb.js';
 import { BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../generated/n3/v1/internal_pb.js';
 import {
@@ -26,7 +32,7 @@ type Json = Record<string, unknown>;
 interface Operation {
   method: 'get' | 'post';
   path: string;
-  tag: 'health' | 'rooms' | 'invites' | 'internal';
+  tag: 'health' | 'auth' | 'rooms' | 'invites' | 'internal';
   summary: string;
   description?: string;
   request?: { schema: DescMessage; example: Json };
@@ -45,6 +51,30 @@ const OPERATIONS: Operation[] = [
     tag: 'health',
     summary: '서버 상태 확인',
     response: HealthResponseSchema,
+    errors: {},
+  },
+  {
+    method: 'post',
+    path: '/auth/register',
+    tag: 'auth',
+    summary: '회원가입',
+    description:
+      '결과는 항상 200 이고 응답의 `error` 로 구분한다: 0 성공, 1 이미 있는 아이디, 2 아이디 형식 틀림, 3 비밀번호 형식 틀림. ' +
+      '아이디는 4~20자 영문·숫자·밑줄(대소문자 구분), 비밀번호는 8~64자. 비밀번호는 scrypt 해시로만 저장한다.',
+    request: { schema: RegisterRequestSchema, example: { id: 'alice', password: 'password123' } },
+    response: RegisterResponseSchema,
+    errors: {},
+  },
+  {
+    method: 'post',
+    path: '/auth/login',
+    tag: 'auth',
+    summary: '로그인',
+    description:
+      '결과는 항상 200 이고 응답의 `error` 로 구분한다: 0 성공, 1 없는 아이디, 2 비밀번호 틀림. ' +
+      '토큰은 아직 없다 (방 API 는 player_id 를 그대로 믿는다).',
+    request: { schema: LoginRequestSchema, example: { id: 'alice', password: 'password123' } },
+    response: LoginResponseSchema,
     errors: {},
   },
   {
@@ -371,6 +401,7 @@ export function buildOpenApiDocument(): StaticDocumentSpec['document'] {
     info: { title: 'N3 Server API', version: '0.1.0', description: API_DESCRIPTION },
     tags: [
       { name: 'health', description: '상태 확인' },
+      { name: 'auth', description: '회원가입, 로그인' },
       { name: 'rooms', description: '커스텀 룸 (2인)' },
       { name: 'invites', description: '초대 매칭' },
       { name: 'internal', description: `전투 동기화 서버 전용. \`${INTERNAL_KEY_HEADER}\` 헤더 필요` },

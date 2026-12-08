@@ -1,0 +1,135 @@
+// 회원가입(/auth/register), 로그인(/auth/login) 통합 테스트.
+// 실제 MongoDB(MONGO_URI, 기본 mongodb://localhost:27017)에 임시 DB를 만들고 끝나면 지운다.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, describe, test } from 'node:test';
+import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+
+process.env.MONGO_DB = `n3_test_${randomUUID().replaceAll('-', '')}`;
+process.env.INTERNAL_API_KEY = 'test-internal-key';
+
+const { connectMongo, closeMongo, getDb } = await import('../src/db/mongo.js');
+const { buildServer } = await import('../src/http/server.js');
+const { usersCollection } = await import('../src/session/users.js');
+const { hashPassword, verifyPassword } = await import('../src/session/password.js');
+const { LoginError, LoginRequestSchema, LoginResponseSchema, RegisterError, RegisterRequestSchema, RegisterResponseSchema } =
+  await import('../src/generated/n3/v1/auth_pb.js');
+
+const app = buildServer({ docs: false });
+app.log.level = 'silent';
+
+before(async () => {
+  await connectMongo();
+  await app.ready();
+});
+
+after(async () => {
+  await getDb().dropDatabase();
+  await app.close();
+  await closeMongo();
+});
+
+async function post<Req extends DescMessage, Res extends DescMessage>(
+  url: string,
+  reqSchema: Req,
+  body: MessageInitShape<Req>,
+  resSchema: Res,
+) {
+  const res = await app.inject({
+    method: 'POST',
+    url,
+    headers: { 'content-type': 'application/x-protobuf' },
+    payload: Buffer.from(toBinary(reqSchema, create(reqSchema, body))),
+  });
+  assert.equal(res.statusCode, 200);
+  return fromBinary(resSchema, res.rawPayload);
+}
+
+const register = (id: string, password: string) =>
+  post('/auth/register', RegisterRequestSchema, { id, password }, RegisterResponseSchema).then((r) => r.error);
+const login = (id: string, password: string) =>
+  post('/auth/login', LoginRequestSchema, { id, password }, LoginResponseSchema).then((r) => r.error);
+
+/** 테스트마다 겹치지 않는 아이디 (20자 이내) */
+const newId = () => `u_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+
+describe('비밀번호 해시', () => {
+  test('원문과 다르고, 같은 비밀번호도 매번 다른 해시', async () => {
+    const a = await hashPassword('password123');
+    const b = await hashPassword('password123');
+    assert.notEqual(a, b);
+    assert.ok(!a.includes('password123'));
+    assert.ok(await verifyPassword('password123', a));
+    assert.ok(!(await verifyPassword('password124', a)));
+  });
+
+  test('형식이 틀린 해시는 false', async () => {
+    assert.equal(await verifyPassword('x', 'plain-text'), false);
+    assert.equal(await verifyPassword('x', 'scrypt$a$b$c$d$e'), false);
+  });
+});
+
+describe('POST /auth/register', () => {
+  test('가입 성공: DB 에는 해시만 저장', async () => {
+    const id = newId();
+    assert.equal(await register(id, 'password123'), RegisterError.UNSPECIFIED);
+    const saved = await usersCollection().findOne({ _id: id });
+    assert.ok(saved);
+    assert.deepEqual(Object.keys(saved).sort(), ['_id', 'passwordHash']);
+    assert.match(saved.passwordHash, /^scrypt\$/);
+    assert.ok(!saved.passwordHash.includes('password123'));
+  });
+
+  test('이미 있는 아이디: 1, 기존 비밀번호는 그대로', async () => {
+    const id = newId();
+    await register(id, 'password123');
+    assert.equal(await register(id, 'otherpass99'), RegisterError.ID_TAKEN);
+    assert.equal(await login(id, 'password123'), LoginError.UNSPECIFIED);
+  });
+
+  test('동시 가입: 하나만 성공', async () => {
+    const id = newId();
+    const results = await Promise.all(Array.from({ length: 5 }, () => register(id, 'password123')));
+    assert.equal(results.filter((r) => r === RegisterError.UNSPECIFIED).length, 1);
+    assert.equal(results.filter((r) => r === RegisterError.ID_TAKEN).length, 4);
+    assert.equal(await usersCollection().countDocuments({ _id: id }), 1);
+  });
+
+  test('아이디 형식이 틀리면 2', async () => {
+    for (const id of ['', 'abc', 'a'.repeat(21), 'has space', '한글아이디', 'bad-dash']) {
+      assert.equal(await register(id, 'password123'), RegisterError.INVALID_ID, id);
+    }
+  });
+
+  test('비밀번호 형식이 틀리면 3', async () => {
+    for (const password of ['', 'short77', 'p'.repeat(65)]) {
+      assert.equal(await register(newId(), password), RegisterError.INVALID_PASSWORD);
+    }
+  });
+});
+
+describe('POST /auth/login', () => {
+  test('성공: 0', async () => {
+    const id = newId();
+    await register(id, 'password123');
+    assert.equal(await login(id, 'password123'), LoginError.UNSPECIFIED);
+  });
+
+  test('없는 아이디: 1', async () => {
+    assert.equal(await login(newId(), 'password123'), LoginError.INVALID_ID);
+    assert.equal(await login('', 'password123'), LoginError.INVALID_ID);
+  });
+
+  test('비밀번호가 틀림: 2', async () => {
+    const id = newId();
+    await register(id, 'password123');
+    assert.equal(await login(id, 'password124'), LoginError.INVALID_PASSWORD);
+    assert.equal(await login(id, ''), LoginError.INVALID_PASSWORD);
+  });
+
+  test('아이디는 대소문자를 구분한다', async () => {
+    const id = `Ab_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
+    await register(id, 'password123');
+    assert.equal(await login(id.toLowerCase(), 'password123'), LoginError.INVALID_ID);
+  });
+});

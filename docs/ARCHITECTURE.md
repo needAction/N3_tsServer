@@ -27,17 +27,17 @@ flowchart LR
     C["클라이언트<br/>Unity · Windows"]
     M["메인 서버 N3_Server<br/>TypeScript · Fastify<br/>TCP 3000"]
     B["전투 동기화 서버<br/>Unity Dedicated Server · Mirror<br/>UDP 7777"]
-    D[("MongoDB<br/>전투 결과")]
+    D[("MongoDB<br/>유저 · 전투 결과")]
 
-    C -- "HTTP + Protobuf<br/>방 · 초대 · 매칭" --> M
+    C -- "HTTP + Protobuf<br/>회원가입 · 로그인 · 방 · 초대" --> M
     C -- "Mirror KCP<br/>입장 · 입력 · 전투 상태" --> B
     B -- "내부 API HTTP + Protobuf<br/>x-internal-key<br/>setup · result" --> M
-    M -- "결과 저장" --> D
+    M -- "유저 · 결과 저장" --> D
 ```
 
 | 프로그램 | 만드는 곳 | 맡는 일 | 맡지 않는 일 |
 | --- | --- | --- | --- |
-| 메인 서버 | N3_Server | 접속, 방·초대 매칭, 시드 생성과 맵 생성, 전투 결과 저장 | 전투 계산, 실시간 동기화 |
+| 메인 서버 | N3_Server | 회원가입·로그인, 방·초대 매칭, 시드 생성과 맵 생성, 전투 결과 저장 | 전투 계산, 실시간 동기화 |
 | 전투 동기화 서버 | GRAFTWAKE 서버 빌드 | 전투 계산 전부(서버 권한), 실시간 상태 동기화, 결과 보고 | DB 접근, 매칭 |
 | 클라이언트 | GRAFTWAKE 클라이언트 빌드 | 입력 전송, 받은 상태 표시와 연출 | 전투 계산, 판정 |
 
@@ -76,6 +76,9 @@ flowchart LR
     HTTP --> R1[routes/rooms.ts<br/>클라이언트용]
     HTTP --> R2[routes/internal.ts<br/>전투 서버용]
     HTTP --> R3[routes/health.ts]
+    HTTP --> R4[routes/auth.ts<br/>회원가입·로그인]
+    R4 --> US[session/users.ts<br/>비밀번호 scrypt 해시]
+    US --> UDB[(users)]
     R1 --> MM[matchmaking/rooms.ts<br/>방·초대 메모리 관리<br/>시작 시 시드·맵 생성]
     R2 --> MM
     MM --> MAP[matchmaking/map.ts<br/>시드 → MapInfo]
@@ -84,7 +87,8 @@ flowchart LR
 ```
 
 - 방과 초대는 서버 메모리에 있습니다 (서버 1대 기준, 재시작 시 초기화).
-- 접속·인증(`session/`)은 예정입니다. 지금은 `player_id`를 그대로 믿습니다.
+- 회원가입과 로그인은 있습니다 (`session/`, MongoDB `users`: 아이디와 비밀번호 해시). 로그인 토큰은 아직 없어서 방 API와 전투 서버 입장은 `player_id`를 그대로 믿습니다.
+- 로그인 실패 시 "없는 아이디"와 "비밀번호 틀림"을 구분해 알려 줍니다. 아이디 존재 여부가 드러나므로 출시 전에 다시 검토합니다.
 
 ### 2.2 GRAFTWAKE 어셈블리
 
@@ -147,6 +151,7 @@ flowchart LR
 
 | proto 파일 | 내용 | 쓰는 곳 |
 | --- | --- | --- |
+| `auth.proto` | 회원가입, 로그인 | 클라이언트 ↔ 메인 서버 |
 | `room.proto` | 방, 초대 | 클라이언트 ↔ 메인 서버 |
 | `internal.proto` | 전투 준비(참가자, 맵), 전투 결과 | 전투 서버 ↔ 메인 서버 |
 | `battle.proto` | 입장 요청·응답, 전투 시작·종료 | 클라이언트 ↔ 전투 서버 |

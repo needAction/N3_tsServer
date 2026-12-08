@@ -24,7 +24,8 @@ let changed = 0;
 for (const file of generated) {
   const from = join(SOURCE, file);
   const to = join(TARGET, file);
-  if (existsSync(to) && readFileSync(from).equals(readFileSync(to))) continue;
+  // 줄바꿈(LF/CRLF)만 다른 파일은 같은 파일로 본다 (Windows Git 체크아웃은 CRLF)
+  if (existsSync(to) && sameText(from, to)) continue;
   copyFileSync(from, to);
   changed++;
 }
@@ -36,3 +37,8 @@ for (const file of removed) {
 }
 
 console.log(`[proto:client] ${generated.length}개 중 ${changed}개 갱신, ${removed.length}개 삭제 -> ${TARGET}`);
+
+function sameText(a, b) {
+  const normalize = (file) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+  return normalize(a) === normalize(b);
+}

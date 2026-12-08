@@ -5,6 +5,7 @@ import { config } from '../config/index.js';
 import { ErrorCode, ErrorResponseSchema } from '../generated/n3/v1/common_pb.js';
 import { buildOpenApiDocument, DOCS_PREFIX } from './openapi.js';
 import { registerProtobufParser, sendProto } from './protobuf.js';
+import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
 import { roomRoutes } from './routes/rooms.js';
@@ -48,6 +49,7 @@ export function buildServer({ docs = config.docsEnabled }: ServerOptions = {}): 
   }
 
   app.register(healthRoutes);
+  app.register(authRoutes, { prefix: '/auth' });
   app.register(roomRoutes);
   app.register(internalRoutes, { prefix: '/internal' });
 

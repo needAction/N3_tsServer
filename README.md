@@ -115,6 +115,7 @@ N3_project/             ← 공통 상위 폴더
 | `npm run docker:battle` | 메인 서버·MongoDB·전투 서버를 로컬 Docker에 띄움 (GRAFTWAKE 서버 빌드 필요, [설계 7.2](docs/BATTLE_SERVER_DESIGN.md#72-로컬-docker-테스트-2026-12-07-구현)) |
 | `npm run docker:battle:pull` | CI가 만든 전투 서버 이미지(`.env`의 `BATTLE_IMAGE`)를 받아 로컬 Docker에 띄움 (Unity 불필요) |
 | `npm run dev:room` | 개발용: 두 플레이어(p1, p2)로 시작된 방을 만들고 `room_id` 출력 (전투 서버 접속 테스트용) |
+| `npm run docs:openapi` | API 명세를 `docs/openapi.json`으로 내보냄 (Swagger 공유용, API·`.proto` 변경 후 실행) |
 
 ## HTTP API
 
@@ -122,6 +123,10 @@ N3_project/             ← 공통 상위 폴더
 
 - 개발 서버(`npm run dev`, 로컬 Docker)에서 <http://localhost:3000/docs> 로 엽니다. OpenAPI JSON 은 `/docs/json`.
 - 운영(`NODE_ENV=production`)에서는 기본으로 꺼져 있습니다. `DOCS_ENABLED=true/false`로 바꿀 수 있습니다.
+- **공유하기**
+  - 같은 사무실: 개발자 PC의 로컬 Docker가 켜져 있으면 <http://192.168.1.34:3000/docs> (team 접속 설정과 같은 주소).
+  - 서버 없이: 저장소의 [docs/openapi.json](docs/openapi.json)을 <https://editor.swagger.io> 에서 **File > Import file**로 엽니다.
+    API나 `.proto`를 바꾸면 `npm run docs:openapi`로 다시 만들어 같이 커밋합니다. 파일이 오래되면 `npm test`가 실패합니다.
 - 문서는 [src/http/openapi.ts](src/http/openapi.ts)에서 만듭니다. 메시지 스키마는 `.proto`에서 생성된 디스크립터로 자동으로 만들고, 경로별 상태 코드·설명만 직접 관리합니다. 라우트를 추가하면 여기도 추가해야 하며, 빠지면 `npm test`가 실패합니다.
 - 본문이 protobuf 바이너리라서 Swagger UI 의 **Try it out 은 GET 만** 됩니다. POST 는 각 API 설명에 있는 바이너리(hex) 예시나 아래 명령을 저장소 루트에서 실행합니다.
 
@@ -139,6 +144,8 @@ echo 'player_id: "alice"' \
 | 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
 | --- | --- | --- | --- |
 | GET | `/health` | → `HealthResponse` | 서버 상태 확인 |
+| POST | `/auth/register` | `RegisterRequest` → `RegisterResponse` | 회원가입. 항상 200, `error`: 0 성공 / 1 이미 있는 아이디 / 2 아이디 형식 틀림 / 3 비밀번호 형식 틀림 |
+| POST | `/auth/login` | `LoginRequest` → `LoginResponse` | 로그인. 항상 200, `error`: 0 성공 / 1 없는 아이디 / 2 비밀번호 틀림 |
 | GET | `/rooms` | → `RoomList` | 입장 가능한 방 목록 |
 | POST | `/rooms/create` | `PlayerRequest` → `Room` | 방 만들기 (만든 사람이 방장) |
 | POST | `/rooms/join` | `JoinRoomRequest` → `Room` | 방 입장 |
@@ -188,7 +195,9 @@ N3_Server/
 │     ├─ common.proto       # 공통 에러, 헬스 체크
 │     ├─ build.proto        # Unity 빌드 설정: 빌드 정보, 클라이언트 접속 설정 (통신 패킷 아님)
 │     ├─ map.proto          # 맵 정보 (메인 서버 → 전투 서버. 형식은 기획 후 확정)
+│     ├─ auth.proto         # 클라이언트용: 회원가입, 로그인
 │     ├─ room.proto         # 클라이언트용: 방, 초대
+│     ├─ battle.proto       # 클라이언트 ↔ 전투 서버: 입장, 전투 시작·종료
 │     └─ internal.proto     # 전투 서버용: 전투 준비 정보(참가자, 맵), 전투 결과
 ├─ src/
 │  ├─ index.ts              # 진입점: MongoDB 연결, HTTP 서버 시작, 종료 처리
@@ -200,13 +209,16 @@ N3_Server/
 │  │  ├─ openapi.ts         # /docs 용 OpenAPI 문서 (개발용)
 │  │  └─ routes/
 │  │     ├─ health.ts       # GET /health
+│  │     ├─ auth.ts         # 회원가입, 로그인
 │  │     ├─ rooms.ts        # 클라이언트용 방 / 초대 API
 │  │     └─ internal.ts     # 전투 서버용 내부 API (x-internal-key 인증)
 │  ├─ matchmaking/
 │  │  ├─ rooms.ts           # 방 / 초대 / 접속 상태 관리, 방 시작 시 시드·맵 생성 (메모리)
 │  │  ├─ map.ts             # 시드로 맵 생성 (형식은 기획 후 구현)
 │  │  └─ battleResults.ts   # 전투 결과 저장 (MongoDB battle_results)
-│  ├─ session/              # 접속·인증 (예정)
+│  ├─ session/
+│  │  ├─ users.ts           # 회원가입·로그인 검사 (MongoDB users: 아이디, 비밀번호 해시)
+│  │  └─ password.ts        # 비밀번호 scrypt 해시
 │  └─ generated/            # Protobuf TS 코드 (자동 생성, Git 제외)
 ├─ generated/csharp/        # Protobuf C# 코드 (자동 생성, Git 제외)
 ├─ scripts/gen-proto.mjs    # TS + C# 코드 생성 스크립트
