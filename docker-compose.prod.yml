@@ -22,6 +22,27 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # 전투 동기화 서버. 이미지는 GRAFTWAKE CI(target: server)가 GHCR에 올린 것을 씁니다.
+  # 메인 서버는 내부 네트워크(http://server:3000)로만 호출하고, 클라이언트는 UDP 7777로 접속합니다.
+  battle:
+    image: ${BATTLE_IMAGE:?BATTLE_IMAGE is required}
+    container_name: n3-battle
+    ports:
+      - "7777:7777/udp"   # 클라이언트 cloud 접속 설정(cloud.json)의 battleServerPort와 같아야 함
+    environment:
+      MAIN_SERVER_URL: http://server:3000
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}   # server와 같은 변수라 항상 같은 값
+      BATTLE_PORT: 7777
+      BATTLE_ROOM_WARN: ${BATTLE_ROOM_WARN:-10}
+    depends_on:
+      - server
+    restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   mongo:
     image: mongo:8.3.17
     container_name: n3-mongo

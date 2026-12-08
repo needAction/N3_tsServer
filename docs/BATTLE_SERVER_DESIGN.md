@@ -403,9 +403,9 @@ flowchart LR
 
 ### 7.3 cloud
 
-- 운영 compose(`docker-compose.prod.yml`)에는 빌드 대신 이미지(`BATTLE_IMAGE`)를 지정합니다. `INTERNAL_API_KEY`는 N3_Server와 같은 방식으로 필수 값입니다.
+- 운영 compose(`docker-compose.prod.yml`)에 `battle` 서비스가 있습니다 (2026-12-08). 빌드 대신 GHCR 이미지(`BATTLE_IMAGE`)를 받아 실행하고, `INTERNAL_API_KEY`는 메인 서버와 같은 변수를 씁니다. 실행 절차는 [SETUP C](SETUP.md#c-클라우드-docker-배포).
 - 클라우드 방화벽에서 UDP 7777을 엽니다. 메인 서버 3000은 지금처럼 HTTPS 앞단 뒤에 둡니다.
-- 이미지 저장소와 배포 방식은 클라우드가 정해지면 확정합니다.
+- 이미지 저장소는 GHCR입니다. VM 반영 자동화(CI → SSH)는 클라우드가 정해지면 추가합니다.
 
 ### 7.4 GitHub CI (2026-12-07 작성)
 
@@ -470,7 +470,7 @@ flowchart LR
 2. ~~Protobuf 복사 스크립트와 `Google.Protobuf.dll`, 콘텐츠 변환 (6장)~~ 2026-12-07 완료
 3. ~~빌드 스크립트: `-n3Target`, `-n3Network`, 설정 파일 (4장)~~ 2026-12-07 완료
 4. ~~전투 서버 시작 코드와 내부 API 연결: setup → 입장 확인 → result (5장)~~ 2026-12-07 구현 (전투 계산·결과 판정은 게임 기획 후)
-5. ~~Dockerfile과 compose `battle` 서비스 (7장)~~ 2026-12-07 완료 (로컬). 운영 compose는 클라우드 확정 후
+5. ~~Dockerfile과 compose `battle` 서비스 (7장)~~ 2026-12-07 완료 (로컬). 운영 compose `battle` 서비스 2026-12-08 추가 (VM은 클라우드 확정 후)
 6. ~~클라이언트·전투 서버 GitHub CI (7.4)~~ 2026-12-07 작성 (시크릿 등록 후 첫 실행 확인 필요)
 
 ## 9. 전투 서버가 처리하는 정보 (책임 범위)

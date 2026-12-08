@@ -213,7 +213,8 @@ N3_Server/
 ├─ docs/SETUP.md            # 처음 받은 뒤 세팅 문서
 ├─ Dockerfile
 ├─ docker-compose.yml       # 로컬 Docker
-├─ docker-compose.prod.yml  # 클라우드 배포
+├─ docker-compose.prod.yml  # 클라우드 배포 (메인 서버 + 전투 서버 + MongoDB, GHCR 이미지)
+├─ .github/workflows/       # CI: 테스트 → 메인 서버 이미지 GHCR 업로드
 ├─ buf.yaml / buf.gen.yaml  # Protobuf 린트·TS 생성 설정
 ├─ .env.example / .env.production.example
 └─ package.json / tsconfig.json / .nvmrc / .npmrc

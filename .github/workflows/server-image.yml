@@ -1,0 +1,118 @@
+name: N3 메인 서버
+run-name: 메인 서버 ${{ github.event_name == 'pull_request' && '테스트' || '테스트·이미지' }} · ${{ github.head_ref || github.ref_name }}
+
+# 테스트를 돌리고, 통과하면 메인 서버 Docker 이미지를 GHCR에 올립니다.
+# - Pull Request: 테스트만 (이미지 안 올림)
+# - Dev·main 푸시, 수동 실행: 테스트 → 이미지 업로드
+# 클라우드 VM에 반영하는 단계(배포)는 아직 없습니다. 설계: docs/ARCHITECTURE.md 7장, docs/SETUP.md C
+# 필요한 시크릿 없음 (GHCR 업로드는 GITHUB_TOKEN 사용)
+
+on:
+  push:
+    branches: [Dev, main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: n3-server-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERSION: 0.1.${{ github.run_number }}
+
+jobs:
+  test:
+    name: 빌드와 테스트
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # test/battleResults.test.ts 가 실제 MongoDB에 임시 DB를 만들고 지웁니다.
+      mongo:
+        image: mongo:8.3.17
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Node.js 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: 패키지 설치
+        run: npm ci
+      - name: Protobuf TS 코드 생성
+        run: npm run proto:ts
+      - name: 타입 검사와 빌드
+        run: npm run build
+      - name: 테스트
+        env:
+          MONGO_URI: mongodb://localhost:27017
+        run: npm test
+
+  image:
+    name: Docker 이미지 (GHCR)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: 이미지 이름과 태그 정하기
+        id: tags
+        run: |
+          # GHCR 이미지 이름은 소문자여야 합니다.
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/n3-server"
+          # 기본 브랜치 빌드만 latest를 갱신합니다. 다른 브랜치는 브랜치 이름 태그를 씁니다.
+          branch=$(echo "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9.-' '-' | sed 's/-*$//')
+          tags="$image:$VERSION,$image:sha-${GITHUB_SHA::12},$image:$branch"
+          if [ "$GITHUB_REF_NAME" = "${{ github.event.repository.default_branch }}" ]; then tags="$tags,$image:latest"; fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - name: GHCR 로그인
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker Buildx 준비
+        uses: docker/setup-buildx-action@v3
+      - name: 이미지 빌드와 업로드
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+      - name: 결과 요약
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+          IMAGE: ${{ steps.tags.outputs.image }}
+        run: |
+          {
+            echo "## 메인 서버 이미지: 버전 \`$VERSION\`"
+            echo "$TAGS" | tr ',' '\n' | sed 's/^/- `/; s/$/`/'
+            echo ""
+            echo "클라우드 반영: VM의 \`.env.production\`에 \`SERVER_IMAGE=$IMAGE:<태그>\` 후 \`pull server\` → \`up -d server\` (docs/SETUP.md C ③)"
+          } >> "$GITHUB_STEP_SUMMARY"

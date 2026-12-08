@@ -307,7 +307,7 @@ flowchart LR
 - 접속 설정 원본: GRAFTWAKE `Content/n3.v1.NetworkProfile/*.json`. 에디터는 항상 `local`입니다.
 - 전투 서버 설정은 컨테이너 환경 변수로만 넣습니다. 이미지는 환경과 상관없이 하나입니다.
 - `INTERNAL_API_KEY`는 메인 서버와 전투 서버 컨테이너에만 있습니다. 클라이언트 빌드와 저장소에는 넣지 않습니다.
-- 클라우드에 전투 서버를 띄우는 운영 compose는 클라우드 확정 후 추가합니다.
+- 클라우드용 운영 compose(`docker-compose.prod.yml`)는 메인 서버, 전투 서버, MongoDB를 VM 한 대에 띄웁니다. 모두 GHCR 이미지를 받아 실행하고, MongoDB는 외부 포트를 열지 않습니다. VM과 주소는 클라우드 확정 후 정합니다.
 
 자세히: [전투 서버 설계 4장, 7장](BATTLE_SERVER_DESIGN.md#4-접속-설정-local--cloud), [SETUP 실행 환경](SETUP.md#4-실행-환경-선택)
 
@@ -325,20 +325,27 @@ flowchart LR
         W["workflow_dispatch<br/>target: client/server/both<br/>network: local/team/cloud"]
         W --> GC["클라이언트 빌드<br/>→ Artifact 7일 보관"]
         W --> GS["전투 서버 빌드<br/>→ Docker 이미지"]
-        GS --> GHCR[("ghcr.io/lkhwcf-arch/<br/>graftwake-battle")]
     end
+    subgraph GH2["GitHub Actions: N3 메인 서버"]
+        PUSH["Dev·main 푸시 / 수동 실행<br/>PR은 테스트만"]
+        PUSH --> T["빌드·테스트<br/>MongoDB 서비스 포함"]
+        T --> GM["메인 서버 Docker 이미지"]
+    end
+    GS --> GHCR[("GHCR<br/>graftwake-battle<br/>n3-server")]
+    GM --> GHCR
     GHCR -- "npm run docker:battle:pull" --> LB2["n3-battle<br/>(CI 이미지)"]
-    GHCR -. "클라우드 확정 후" .-> CLD["클라우드 전투 서버"]
+    GHCR -. "VM에서 pull → up<br/>(배포 자동화는 클라우드 확정 후)" .-> CLD["클라우드 VM<br/>docker-compose.prod.yml"]
 ```
 
 | 결과물 | 로컬 | CI |
 | --- | --- | --- |
 | 클라이언트 | Unity 메뉴 **N3 > 빌드 > 클라이언트** | `target: client`, 결과물은 Actions Artifact |
 | 전투 서버 | Unity 메뉴 **N3 > 빌드 > 전투 서버 → 로컬 Docker** | `target: server`, 결과물은 GHCR 이미지 (태그: 버전, 커밋, 브랜치, Dev는 `latest`) |
-| 메인 서버 | `docker compose up -d --build` (Unity 빌드 불필요) | 없음 (클라우드 배포는 SETUP C 절차) |
+| 메인 서버 | `docker compose up -d --build` (Unity 빌드 불필요) | Dev·main 푸시 시 자동 (워크플로 "N3 메인 서버"). 테스트 통과 후 GHCR `n3-server` 이미지 (태그: 버전, 커밋, 브랜치, 기본 브랜치는 `latest`) |
 
 - 빌드는 모두 `N3Build`를 거칩니다. 버전 기록(`BuildInfo.pb`), 접속 설정 검사, 콘텐츠 JSON → `.pb` 변환이 이 단계에서 일어납니다.
-- CI에는 GitHub 시크릿 `UNITY_EMAIL`, `UNITY_PASSWORD`, `UNITY_LICENSE`가 필요합니다.
+- GRAFTWAKE CI에는 GitHub 시크릿 `UNITY_EMAIL`, `UNITY_PASSWORD`, `UNITY_LICENSE`가 필요합니다. 메인 서버 CI는 시크릿이 필요 없습니다.
+- 클라우드 VM 반영은 아직 수동입니다 ([SETUP C](SETUP.md#c-클라우드-docker-배포)). CI가 VM에 SSH로 접속해 자동 반영하는 단계는 클라우드 확정 후 추가합니다.
 
 자세히: [전투 서버 설계 4.2, 7장](BATTLE_SERVER_DESIGN.md#7-빌드와-docker-배치)
 

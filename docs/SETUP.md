@@ -106,10 +106,18 @@ MongoDB Compass로 볼 때는 `mongodb://localhost:27018`로 접속합니다.
 
 ### C. 클라우드 Docker 배포
 
-Docker가 설치된 클라우드 VM(AWS EC2, GCP, Azure 등)에 배포합니다.
-이미지는 PC에서 빌드해 레지스트리(GitHub Container Registry 기준)에 올리고, VM에서는 받아서 실행만 합니다.
+Docker가 설치된 클라우드 VM(AWS EC2, GCP, Azure 등) 한 대에 **메인 서버, 전투 서버, MongoDB**를 함께 띄웁니다.
+이미지는 GitHub CI가 만들어 레지스트리(GitHub Container Registry, GHCR)에 올리고, VM에서는 받아서 실행만 합니다.
 
-#### ① 이미지 빌드 및 업로드 (내 PC)
+#### ① 이미지 준비 (GitHub CI)
+
+| 이미지 | 만드는 워크플로 | 언제 |
+| --- | --- | --- |
+| 메인 서버 `ghcr.io/<N3_Server 저장소 소유자>/n3-server` | N3_Server **N3 메인 서버** | Dev·main 푸시 때 자동 (테스트 통과 시), 또는 Actions에서 수동 실행 |
+| 전투 서버 `ghcr.io/lkhwcf-arch/graftwake-battle` | GRAFTWAKE **GRAFTWAKE 빌드** | Actions에서 `target: server`로 수동 실행 |
+
+- 태그: `0.1.<실행 번호>`, `sha-<커밋 12자리>`, 브랜치 이름, 기본 브랜치 빌드는 `latest`. 각 실행의 결과 요약에 나옵니다.
+- CI 없이 PC에서 메인 서버 이미지를 직접 올려야 할 때:
 
 ```bash
 docker login ghcr.io -u <github-username>      # 토큰: write:packages 권한
@@ -120,19 +128,23 @@ docker push ghcr.io/<github-username>/n3-server:latest
 #### ② 클라우드 VM 준비 (최초 1회)
 
 1. Docker와 Docker Compose 설치
-2. 방화벽(보안 그룹)에서 `3000` 포트만 열기. MongoDB 포트는 열지 않음
+2. 방화벽(보안 그룹)에서 `3000/tcp`(메인 서버)와 `7777/udp`(전투 서버)만 열기. MongoDB 포트는 열지 않음
 3. `docker-compose.prod.yml`과 `.env.production`을 VM에 복사
-   (`.env.production`은 `.env.production.example`을 복사해서 값 채우기)
-4. 레지스트리가 비공개라면 VM에서도 `docker login ghcr.io`
+   (`.env.production`은 `.env.production.example`을 복사해서 값 채우기. `SERVER_IMAGE`, `BATTLE_IMAGE`에 쓸 태그를 넣음)
+4. 이미지가 비공개라면 VM에서 `docker login ghcr.io` (토큰: `read:packages` 권한). 두 이미지의 소유자가 다르면 그 토큰이 양쪽 패키지를 모두 읽을 수 있어야 합니다
 
 #### ③ 실행 및 업데이트 (클라우드 VM)
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d          # 실행
-docker compose -f docker-compose.prod.yml --env-file .env.production pull server    # 새 이미지 받기
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d server   # 서버만 교체
-docker compose -f docker-compose.prod.yml logs -f server                            # 로그
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d                 # 전체 실행
+docker compose -f docker-compose.prod.yml --env-file .env.production pull server battle    # 새 이미지 받기
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d server          # 메인 서버만 교체
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d battle          # 전투 서버만 교체
+docker compose -f docker-compose.prod.yml logs -f server battle                            # 로그
 ```
+
+- 전투 서버를 교체하면 진행 중인 전투가 끊깁니다. 전투가 없는 시간에 교체합니다.
+- 클라이언트 `cloud` 접속 설정(GRAFTWAKE `Content/n3.v1.NetworkProfile/cloud.json`)에 이 VM의 주소를 넣어야 cloud 빌드가 접속합니다.
 
 > **주의**: MongoDB 아이디/비밀번호는 데이터 볼륨이 **처음 만들어질 때만** 적용됩니다.
 > 나중에 `.env.production`의 비밀번호를 바꿔도 기존 DB에는 반영되지 않습니다.
