@@ -168,7 +168,7 @@ echo 'player_id: "alice"' \
 - **초대 매칭**: A `/invites` → B `/invites/list` 로 확인 → B `/invites/accept` → 바로 `ROOM_STATE_STARTED`
 - **Unity 시작 버튼**: 방장 화면에서만 표시하고, 응답받은 `Room`의 `can_start`로 활성/비활성을 정합니다 (`/rooms/mine` 폴링, `/rooms/ready`·`/rooms/join` 응답 모두 동일). 클라이언트에서 조건을 따로 계산하지 않습니다. 버튼을 누르면 `/rooms/start`에 `PlayerRequest{player_id}`를 보내고, 409가 오면 (그 사이 준비 취소·퇴장) `/rooms/mine`으로 다시 갱신합니다. 응답 또는 폴링에서 `state == ROOM_STATE_STARTED`가 되면 양쪽 모두 `room_id`로 전투 서버에 접속하고, 맵은 전투 서버에서 받습니다.
 - 클라이언트는 1~3초마다 `/rooms/mine`(방에 있을 때) 또는 `/invites/list`(로비에 있을 때)를 호출합니다. 15초 넘게 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냅니다.
-- 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준, 재시작 시 초기화).
+- 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준). 재시작하면 대기 중인 방과 초대는 사라지고, **시작된 방은 MongoDB `started_rooms`에서 되살아납니다** (전투 결과 보고가 끊기지 않게).
 
 ### 내부 API (전투 동기화 서버 전용)
 
@@ -184,7 +184,7 @@ echo 'player_id: "alice"' \
 - 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다.
 - 결과는 방마다 한 건만 저장됩니다(`_id` = `room_id`). 이미 저장된 방에 **같은 결과**(승자 집합이 같음, 순서 무관)를 다시 보내면 204, **다른 결과**를 보내면 409.
 - 시작된 방도 저장된 결과도 없으면 404.
-- 시작 후 1시간 안에 결과가 오지 않으면 방을 지웁니다.
+- 시작 후 1시간 안에 결과가 오지 않으면 방을 지웁니다 (`started_rooms`는 TTL 인덱스로 자동 삭제).
 
 ## 폴더 구조
 
@@ -215,6 +215,7 @@ N3_Server/
 │  ├─ matchmaking/
 │  │  ├─ rooms.ts           # 방 / 초대 / 접속 상태 관리, 방 시작 시 시드·맵 생성 (메모리)
 │  │  ├─ map.ts             # 시드로 맵 생성 (형식은 기획 후 구현)
+│  │  ├─ startedRooms.ts    # 시작된 방 저장·복구 (MongoDB started_rooms, 재시작 대비)
 │  │  └─ battleResults.ts   # 전투 결과 저장 (MongoDB battle_results)
 │  ├─ session/
 │  │  ├─ users.ts           # 회원가입·로그인 검사 (MongoDB users: 아이디, 비밀번호 해시)

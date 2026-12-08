@@ -1,6 +1,6 @@
 import { MongoServerError, type Collection } from 'mongodb';
 import { getDb } from '../db/mongo.js';
-import { MatchError, finishRoom, findStartedRoom } from './rooms.js';
+import { MatchError, finishRoom, findStartedRoom, removeStartedRoom } from './rooms.js';
 
 export interface BattleResultDoc {
   _id: string; // roomId. 같은 방의 결과는 한 건만 저장된다 (동시 보고도 _id 중복으로 막힘)
@@ -59,6 +59,8 @@ export async function saveBattleResult(
     ensureSameResult(saved, winnerIds);
   }
   finishRoom(room);
+  // 결과가 저장됐으므로 재시작 대비용 사본은 지운다. 실패해도 결과는 저장됐고, 1시간 뒤 TTL 로 지워진다
+  await removeStartedRoom(room.roomId).catch((err: unknown) => console.warn('[battleResults] started_rooms 삭제 실패', room.roomId, err));
 }
 
 function ensureSameResult(saved: BattleResultDoc, winnerIds: string[]): void {

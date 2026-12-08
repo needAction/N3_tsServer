@@ -1,12 +1,20 @@
 import { config } from './config/index.js';
 import { connectMongo, closeMongo } from './db/mongo.js';
 import { buildServer } from './http/server.js';
+import { setStartedRoomStore } from './matchmaking/rooms.js';
+import { ensureStartedRoomIndexes, mongoStartedRoomStore, restoreStartedRooms } from './matchmaking/startedRooms.js';
 
 async function main() {
   await connectMongo();
 
+  // 시작된 방: 저장소 연결 후, 재시작 전에 진행 중이던 방을 되살린다 (docs/DEPLOYMENT.md 3.1)
+  setStartedRoomStore(mongoStartedRoomStore());
+  await ensureStartedRoomIndexes();
+  const restored = await restoreStartedRooms();
+
   const app = buildServer();
   await app.listen({ host: '0.0.0.0', port: config.port });
+  app.log.info(`restored ${restored} started room(s)`);
 
   // 종료는 한 번만 진행한다 (Ctrl+C 연타, docker stop 뒤 추가 신호 등).
   let shuttingDown = false;

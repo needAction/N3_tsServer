@@ -84,9 +84,11 @@ flowchart LR
     MM --> MAP[matchmaking/map.ts<br/>시드 → MapInfo]
     R2 --> BR[matchmaking/battleResults.ts]
     BR --> DB[(db/mongo.ts<br/>battle_results)]
+    MM --> SR[matchmaking/startedRooms.ts<br/>시작된 방 저장·복구]
+    SR --> SDB[(started_rooms)]
 ```
 
-- 방과 초대는 서버 메모리에 있습니다 (서버 1대 기준, 재시작 시 초기화).
+- 방과 초대는 서버 메모리에 있습니다 (서버 1대 기준). 시작된 방만 MongoDB `started_rooms`에도 저장해, 메인 서버를 다시 시작해도 진행 중인 전투의 setup·결과 보고가 이어집니다.
 - 회원가입과 로그인은 있습니다 (`session/`, MongoDB `users`: 아이디와 비밀번호 해시). 로그인 토큰은 아직 없어서 방 API와 전투 서버 입장은 `player_id`를 그대로 믿습니다.
 - 로그인 실패 시 "없는 아이디"와 "비밀번호 틀림"을 구분해 알려 줍니다. 아이디 존재 여부가 드러나므로 출시 전에 다시 검토합니다.
 

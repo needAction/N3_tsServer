@@ -59,7 +59,10 @@ export async function roomRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/rooms/start', async (req, reply) => {
     const { playerId } = decodeBody(PlayerRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.startRoom(player(playerId))));
+    const room = rooms.startRoom(player(playerId));
+    // 저장에 실패하면 500. 방은 메모리에서 시작된 상태이므로 방장이 다시 요청하면 같은 방으로 다시 저장한다
+    await rooms.persistStartedRoom(room);
+    return sendProto(reply, RoomSchema, toRoom(room));
   });
 
   app.post('/rooms/mine', async (req, reply) => {
@@ -85,6 +88,8 @@ export async function roomRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/invites/accept', async (req, reply) => {
     const { playerId, inviteId } = decodeBody(AcceptInviteRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.acceptInvite(player(playerId), inviteId)));
+    const room = rooms.acceptInvite(player(playerId), inviteId);
+    await rooms.persistStartedRoom(room);
+    return sendProto(reply, RoomSchema, toRoom(room));
   });
 }

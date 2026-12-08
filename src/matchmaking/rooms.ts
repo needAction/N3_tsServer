@@ -1,10 +1,11 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { generateMap, type MapInfo } from './map.js';
 
-// 메모리 기반 방 / 초대 관리 (서버 1대 기준, 재시작 시 초기화)
+// 메모리 기반 방 / 초대 관리 (서버 1대 기준).
+// 대기 중인 방과 초대는 재시작하면 사라진다. 시작된 방은 저장소(StartedRoomStore)에 저장해 두고 재시작 때 되살린다.
 const ROOM_SIZE = 2;
 const PRESENCE_TIMEOUT_MS = 15_000; // 이 시간 동안 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냄
-const BATTLE_TIMEOUT_MS = 60 * 60_000; // 전투 결과가 이 시간 안에 오지 않으면 시작된 방을 지움
+export const BATTLE_TIMEOUT_MS = 60 * 60_000; // 전투 결과가 이 시간 안에 오지 않으면 시작된 방을 지움
 const INVITE_TTL_MS = 30_000;
 
 export interface Room {
@@ -33,6 +34,47 @@ export class MatchError extends Error {
   ) {
     super(message);
   }
+}
+
+/**
+ * 시작된 방 저장소. 메인 서버를 다시 시작해도 진행 중인 전투의 setup·결과 보고가 이어지게 한다.
+ * index.ts 가 MongoDB 저장소(startedRooms.ts)를 연결한다. 연결하지 않으면 저장하지 않는다 (DB 없는 테스트).
+ */
+export interface StartedRoomStore {
+  save(room: Room): Promise<void>;
+  remove(roomId: string): Promise<void>;
+}
+
+let store: StartedRoomStore | undefined;
+
+export function setStartedRoomStore(next: StartedRoomStore | undefined): void {
+  store = next;
+}
+
+/** 시작된 방을 저장소에 저장. 같은 방을 여러 번 저장해도 된다 (시작 요청 재전송). */
+export async function persistStartedRoom(room: Room): Promise<void> {
+  if (room.state === 'started') await store?.save(room);
+}
+
+/** 저장소에서 시작된 방 삭제 (결과 저장 후) */
+export async function removeStartedRoom(roomId: string): Promise<void> {
+  await store?.remove(roomId);
+}
+
+/** 서버 시작 시 저장소에서 읽은 시작된 방을 메모리에 되살린다. 이미 있는 방은 건드리지 않는다. */
+export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'hostId' | 'playerIds' | 'seed' | 'map' | 'startedAt'>): void {
+  if (rooms.has(saved.roomId)) return;
+  const room: Room = { ...saved, playerIds: [...saved.playerIds], ready: new Set(), state: 'started' };
+  rooms.set(room.roomId, room);
+  for (const p of room.playerIds) if (!playerRoom.has(p)) playerRoom.set(p, room.roomId);
+}
+
+/** 테스트 전용: 메모리 상태를 비워 서버 재시작을 흉내 낸다 */
+export function resetForTests(): void {
+  rooms.clear();
+  playerRoom.clear();
+  lastSeen.clear();
+  invites.clear();
 }
 
 const rooms = new Map<string, Room>();

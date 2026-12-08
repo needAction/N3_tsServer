@@ -1,0 +1,135 @@
+// 시작된 방 저장(started_rooms) 통합 테스트: 메인 서버를 다시 시작해도 전투 setup·결과 보고가 이어지는지.
+// 실제 MongoDB(MONGO_URI, 기본 mongodb://localhost:27017)에 임시 DB를 만들고 끝나면 지운다.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, afterEach, before, describe, test } from 'node:test';
+import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+
+process.env.MONGO_DB = `n3_test_${randomUUID().replaceAll('-', '')}`;
+process.env.INTERNAL_API_KEY = 'test-internal-key';
+
+const { connectMongo, closeMongo, getDb } = await import('../src/db/mongo.js');
+const { buildServer } = await import('../src/http/server.js');
+const rooms = await import('../src/matchmaking/rooms.js');
+const { mongoStartedRoomStore, ensureStartedRoomIndexes, restoreStartedRooms, startedRoomsCollection } = await import(
+  '../src/matchmaking/startedRooms.js'
+);
+const { battleResultsCollection } = await import('../src/matchmaking/battleResults.js');
+const { PlayerRequestSchema, JoinRoomRequestSchema, SetReadyRequestSchema, InviteRequestSchema, InviteSchema, AcceptInviteRequestSchema, RoomSchema, RoomState } =
+  await import('../src/generated/n3/v1/room_pb.js');
+const { BattleSetupRequestSchema, BattleSetupSchema, BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
+
+const app = buildServer({ docs: false });
+app.log.level = 'silent';
+
+before(async () => {
+  await connectMongo();
+  rooms.setStartedRoomStore(mongoStartedRoomStore());
+  await ensureStartedRoomIndexes();
+  await app.ready();
+});
+
+afterEach(() => rooms.resetForTests());
+
+after(async () => {
+  rooms.setStartedRoomStore(undefined);
+  await getDb().dropDatabase();
+  await app.close();
+  await closeMongo();
+});
+
+async function call<Req extends DescMessage>(url: string, schema: Req, body: MessageInitShape<Req>, internal = false) {
+  return app.inject({
+    method: 'POST',
+    url,
+    headers: { 'content-type': 'application/x-protobuf', ...(internal && { 'x-internal-key': 'test-internal-key' }) },
+    payload: Buffer.from(toBinary(schema, create(schema, body))),
+  });
+}
+
+/** 방 매칭으로 두 사람이 들어간 방을 시작하고 room_id 를 돌려준다 */
+async function startViaRoom(): Promise<{ roomId: string; a: string; b: string }> {
+  const a = `a-${randomUUID()}`;
+  const b = `b-${randomUUID()}`;
+  const created = fromBinary(RoomSchema, (await call('/rooms/create', PlayerRequestSchema, { playerId: a })).rawPayload);
+  await call('/rooms/join', JoinRoomRequestSchema, { playerId: b, roomId: created.roomId });
+  await call('/rooms/ready', SetReadyRequestSchema, { playerId: b, ready: true });
+  const res = await call('/rooms/start', PlayerRequestSchema, { playerId: a });
+  assert.equal(res.statusCode, 200);
+  assert.equal(fromBinary(RoomSchema, res.rawPayload).state, RoomState.STARTED);
+  return { roomId: created.roomId, a, b };
+}
+
+const setup = (roomId: string) => call('/internal/battles/setup', BattleSetupRequestSchema, { roomId }, true);
+const report = (roomId: string, winnerIds: string[]) => call('/internal/battles/result', BattleResultSchema, { roomId, winnerIds }, true);
+
+describe('started_rooms', () => {
+  test('방이 시작되면 저장된다 (만료 = 시작 + 1시간, 맵은 JSON)', async () => {
+    const { roomId, a, b } = await startViaRoom();
+    const doc = await startedRoomsCollection().findOne({ _id: roomId });
+    assert.ok(doc);
+    assert.deepEqual(doc.playerIds, [a, b]);
+    assert.equal(doc.hostId, a);
+    assert.ok(doc.seed > 0);
+    assert.deepEqual(doc.map, {});
+    assert.equal(doc.expiresAt.getTime() - doc.startedAt.getTime(), rooms.BATTLE_TIMEOUT_MS);
+  });
+
+  test('시작 요청을 다시 보내도 저장된 내용(시드)은 그대로', async () => {
+    const { roomId, a } = await startViaRoom();
+    const before = await startedRoomsCollection().findOne({ _id: roomId });
+    assert.equal((await call('/rooms/start', PlayerRequestSchema, { playerId: a })).statusCode, 200);
+    const again = await startedRoomsCollection().findOne({ _id: roomId });
+    assert.equal(again?.seed, before?.seed);
+    assert.equal(await startedRoomsCollection().countDocuments({ _id: roomId }), 1);
+  });
+
+  test('초대 수락으로 시작된 방도 저장된다', async () => {
+    const a = `a-${randomUUID()}`;
+    const b = `b-${randomUUID()}`;
+    await call('/rooms/mine', PlayerRequestSchema, { playerId: a }); // a 접속 상태로 만들기 (404 무시)
+    const invite = fromBinary(InviteSchema, (await call('/invites', InviteRequestSchema, { playerId: a, targetId: b })).rawPayload);
+    const res = await call('/invites/accept', AcceptInviteRequestSchema, { playerId: b, inviteId: invite.inviteId });
+    assert.equal(res.statusCode, 200);
+    const room = fromBinary(RoomSchema, res.rawPayload);
+    assert.ok(await startedRoomsCollection().findOne({ _id: room.roomId }));
+  });
+
+  test('재시작 후: 되살린 방으로 setup·결과 보고가 이어지고, 결과 저장 뒤 사본이 지워진다', async () => {
+    const { roomId, a, b } = await startViaRoom();
+    const seed = (await startedRoomsCollection().findOne({ _id: roomId }))!.seed;
+
+    rooms.resetForTests(); // 메인 서버 재시작
+    assert.equal((await setup(roomId)).statusCode, 404);
+    assert.ok((await restoreStartedRooms()) >= 1);
+
+    const res = await setup(roomId);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(fromBinary(BattleSetupSchema, res.rawPayload).playerIds, [a, b]);
+
+    // 플레이어도 자기 방이 STARTED 인 것을 다시 본다
+    const mine = await call('/rooms/mine', PlayerRequestSchema, { playerId: b });
+    assert.equal(fromBinary(RoomSchema, mine.rawPayload).state, RoomState.STARTED);
+
+    assert.equal((await report(roomId, [a])).statusCode, 204);
+    const saved = await battleResultsCollection().findOne({ _id: roomId });
+    assert.equal(saved?.seed, seed);
+    assert.equal(await startedRoomsCollection().countDocuments({ _id: roomId }), 0);
+
+    assert.equal((await report(roomId, [a])).statusCode, 204); // 같은 결과 재전송은 그대로 204
+  });
+
+  test('만료된 방은 되살리지 않는다', async () => {
+    const { roomId } = await startViaRoom();
+    rooms.resetForTests();
+    const later = new Date(Date.now() + rooms.BATTLE_TIMEOUT_MS + 1000);
+    await restoreStartedRooms(startedRoomsCollection(), later);
+    assert.equal(rooms.findStartedRoom(roomId), undefined);
+  });
+
+  test('TTL 인덱스가 있다', async () => {
+    const indexes = await startedRoomsCollection().indexes();
+    const ttl = indexes.find((i) => i.name === 'expiresAt_ttl');
+    assert.equal(ttl?.expireAfterSeconds, 0);
+  });
+});
