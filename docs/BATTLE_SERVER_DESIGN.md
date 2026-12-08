@@ -186,7 +186,10 @@ GRAFTWAKE/Content/n3.v1.NetworkProfile/
 -n3Output <실행 파일 경로>    (기본 위 표의 Builds/ 경로)
 ```
 
-- 씬은 Build Profiles의 Scene List에서 켜진 씬을 씁니다.
+- 씬은 에디터의 Build Profiles Scene List가 아니라 **커밋된 목록 파일**을 씁니다 (2026-12-08). Scene List가 저장되는 `ProjectSettings/EditorBuildSettings.asset`은 git에서 빠져 있어서, 그 목록을 쓰면 작업자마다 결과가 다르고 CI는 씬이 없어 빌드가 실패합니다.
+  - 클라이언트: GRAFTWAKE `Content/n3.v1.BuildScenes/client.json` (첫 번째가 시작 씬)
+  - 전투 서버: `Content/n3.v1.BuildScenes/server.json` = `Assets/1.Scene/ServerBoot.unity` 하나. 방마다 쓰는 씬은 코드가 실행 중에 만듭니다.
+  - 목록에 있는 씬이 프로젝트에 없으면 빌드가 실패하고 빠진 경로를 알려 줍니다.
 - 빌드 동안만 `PlayerSettings.bundleVersion`을 바꾸고 끝나면 되돌립니다. `BuildInfo.pb`와 콘텐츠 변환 결과도 빌드 후 지웁니다.
 - Unity 기본 Build 버튼으로 빌드하면 빌드 정보가 없어 실행할 수 없는 결과물이 나오므로, 이 스크립트를 거치지 않은 빌드는 실패시킵니다.
 - 명령줄 빌드는 성공하면 종료 코드 0, 실패하면 1로 Unity를 끝냅니다.

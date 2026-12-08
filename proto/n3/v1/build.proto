@@ -28,3 +28,10 @@ message BuildInfo {
   AppTarget target = 2;
   string network_profile = 3; // 클라이언트가 읽을 NetworkProfile 이름 (local, cloud). 서버는 비어 있음
 }
+
+// 빌드에 넣을 씬 목록. 원본은 GRAFTWAKE/Content/n3.v1.BuildScenes/<client|server>.json (커밋됨).
+// 에디터의 Build Profiles Scene List(ProjectSettings/EditorBuildSettings.asset, git 제외) 대신 이 목록으로 빌드해
+// 작업자 PC와 CI가 같은 씬으로 빌드된다.
+message BuildScenes {
+  repeated string scenes = 1; // Assets/... .unity 경로. 첫 번째가 시작 씬
+}
