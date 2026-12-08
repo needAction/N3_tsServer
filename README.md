@@ -16,6 +16,7 @@ N3_project/             ← 공통 상위 폴더
 ```
 
 - 클라이언트와 전투 서버는 GRAFTWAKE 한 프로젝트에서 따로 빌드합니다 (클라이언트: Windows, 전투 서버: Linux Dedicated Server → Docker).
+- 프로젝트 전체 구조 그림은 [N3 전체 구조](docs/ARCHITECTURE.md)를 봅니다.
 - 코드 경계, 접속 설정, 연결 흐름은 [전투 서버·클라이언트 설계](docs/BATTLE_SERVER_DESIGN.md)를 봅니다.
 - Protobuf 공용 정의는 지금은 이 저장소 `proto/`에 있습니다. 필요해지면 별도 저장소 `N3_Protocol`로 분리합니다.
 
