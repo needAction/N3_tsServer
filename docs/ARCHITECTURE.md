@@ -312,7 +312,7 @@ flowchart LR
 - 접속 설정 원본: GRAFTWAKE `Content/n3.v1.NetworkProfile/*.json`. 에디터는 항상 `local`입니다.
 - 전투 서버 설정은 컨테이너 환경 변수로만 넣습니다. 이미지는 환경과 상관없이 하나입니다.
 - `INTERNAL_API_KEY`는 메인 서버와 전투 서버 컨테이너에만 있습니다. 클라이언트 빌드와 저장소에는 넣지 않습니다.
-- 클라우드용 운영 compose(`docker-compose.prod.yml`)는 메인 서버, 전투 서버, MongoDB를 VM 한 대에 띄웁니다. 모두 GHCR 이미지를 받아 실행하고, MongoDB는 외부 포트를 열지 않습니다. VM과 주소는 클라우드 확정 후 정합니다.
+- 클라우드용 운영 compose는 `docker-compose.prod.yml`(메인 서버 + MongoDB)과 `docker-compose.battle.prod.yml`(전투 서버) 두 개입니다. 함께 실행하면 VM 한 대, 따로 실행하면 전투 서버만 다른 VM에 둘 수 있습니다. 모두 GHCR 이미지를 받아 실행하고, MongoDB는 외부 포트를 열지 않습니다. VM과 주소는 클라우드 확정 후 정합니다. 서비스별 개별 업데이트는 [DEPLOYMENT.md](DEPLOYMENT.md).
 
 자세히: [전투 서버 설계 4장, 7장](BATTLE_SERVER_DESIGN.md#4-접속-설정-local--cloud), [SETUP 실행 환경](SETUP.md#4-실행-환경-선택)
 
@@ -339,7 +339,7 @@ flowchart LR
     GS --> GHCR[("GHCR<br/>graftwake-battle<br/>n3-server")]
     GM --> GHCR
     GHCR -- "npm run docker:battle:pull" --> LB2["n3-battle<br/>(CI 이미지)"]
-    GHCR -. "VM에서 pull → up<br/>(배포 자동화는 클라우드 확정 후)" .-> CLD["클라우드 VM<br/>docker-compose.prod.yml"]
+    GHCR -. "VM에서 pull → up<br/>(배포 자동화는 클라우드 확정 후)" .-> CLD["클라우드 VM<br/>prod compose 2개"]
 ```
 
 | 결과물 | 로컬 | CI |
@@ -369,6 +369,7 @@ flowchart LR
 | 알고 싶은 것 | 문서 |
 | --- | --- |
 | 처음 세팅, 실행 방법 | [SETUP.md](SETUP.md) |
+| 서비스별 개별 배포, 배포 전 확인, 되돌리기 | [DEPLOYMENT.md](DEPLOYMENT.md) |
 | 메인 서버 API, 매칭 흐름, 폴더 구조 | [README.md](../README.md) |
 | 전투 서버·클라이언트 코드 경계, 접속 설정, 빌드, Docker, CI | [BATTLE_SERVER_DESIGN.md](BATTLE_SERVER_DESIGN.md) |
 | 전투 서버가 처리하는 정보, 기획 결정 사항 | [BATTLE_SERVER_DESIGN.md 9장](BATTLE_SERVER_DESIGN.md#9-전투-서버가-처리하는-정보-책임-범위) |

@@ -97,7 +97,7 @@ N3_project/             ← 공통 상위 폴더
 | --- | --- | --- |
 | 로컬 환경 | 코드 작성·디버깅 (자동 재시작) | `.env` |
 | 로컬 Docker | 배포와 같은 형태로 내 PC에서 실행 | `docker-compose.yml` |
-| 클라우드 Docker 배포 | 실제 서비스 서버 | `docker-compose.prod.yml`, `.env.production` |
+| 클라우드 Docker 배포 | 실제 서비스 서버 | `docker-compose.prod.yml`, `docker-compose.battle.prod.yml`, `.env.production` ([개별 배포](docs/DEPLOYMENT.md)) |
 
 환경별 세팅과 실행 방법은 [docs/SETUP.md](docs/SETUP.md)에 있습니다.
 
@@ -225,7 +225,8 @@ N3_Server/
 ├─ docs/SETUP.md            # 처음 받은 뒤 세팅 문서
 ├─ Dockerfile
 ├─ docker-compose.yml       # 로컬 Docker
-├─ docker-compose.prod.yml  # 클라우드 배포 (메인 서버 + 전투 서버 + MongoDB, GHCR 이미지)
+├─ docker-compose.prod.yml  # 클라우드 배포: 메인 서버 + MongoDB (GHCR 이미지)
+├─ docker-compose.battle.prod.yml # 클라우드 배포: 전투 서버 (같은 VM 또는 다른 VM)
 ├─ .github/workflows/       # CI: 테스트 → 메인 서버 이미지 GHCR 업로드
 ├─ buf.yaml / buf.gen.yaml  # Protobuf 린트·TS 생성 설정
 ├─ .env.example / .env.production.example

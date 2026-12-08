@@ -403,7 +403,7 @@ flowchart LR
 
 ### 7.3 cloud
 
-- 운영 compose(`docker-compose.prod.yml`)에 `battle` 서비스가 있습니다 (2026-12-08). 빌드 대신 GHCR 이미지(`BATTLE_IMAGE`)를 받아 실행하고, `INTERNAL_API_KEY`는 메인 서버와 같은 변수를 씁니다. 실행 절차는 [SETUP C](SETUP.md#c-클라우드-docker-배포).
+- 전투 서버 운영 compose는 `docker-compose.battle.prod.yml`입니다 (2026-12-08). 메인 서버와 같은 VM이면 `docker-compose.prod.yml`과 함께 실행하고, 다른 VM이면 `MAIN_SERVER_URL`을 지정합니다 ([DEPLOYMENT.md](DEPLOYMENT.md)). 빌드 대신 GHCR 이미지(`BATTLE_IMAGE`)를 받아 실행하고, `INTERNAL_API_KEY`는 메인 서버와 같은 변수를 씁니다. 실행 절차는 [SETUP C](SETUP.md#c-클라우드-docker-배포).
 - 클라우드 방화벽에서 UDP 7777을 엽니다. 메인 서버 3000은 지금처럼 HTTPS 앞단 뒤에 둡니다.
 - 이미지 저장소는 GHCR입니다. VM 반영 자동화(CI → SSH)는 클라우드가 정해지면 추가합니다.
 

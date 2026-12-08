@@ -1,0 +1,25 @@
+# 클라우드 배포용: 전투 동기화 서버
+# 이미지는 GRAFTWAKE CI(target: server)가 GHCR에 올린 것을 쓴다. docs/DEPLOYMENT.md
+#   다른 VM에 따로:  docker compose -f docker-compose.battle.prod.yml --env-file .env.battle up -d
+#                    (.env.battle 에 MAIN_SERVER_URL 을 메인 서버 주소로)
+#   같은 VM에 함께:  docker compose -f docker-compose.prod.yml -f docker-compose.battle.prod.yml --env-file .env.production up -d
+#                    (MAIN_SERVER_URL 을 비워 두면 같은 Docker 네트워크의 http://server:3000)
+# 메인 서버에 의존(depends_on)하지 않는다: 전투 서버만 올리거나 교체해도 메인 서버를 건드리지 않게 하기 위함.
+# 메인 서버 호출은 플레이어가 입장할 때부터이고, 실패하면 전투 서버가 다시 시도한다.
+services:
+  battle:
+    image: ${BATTLE_IMAGE:?BATTLE_IMAGE is required}
+    container_name: n3-battle
+    ports:
+      - "7777:7777/udp"   # 클라이언트 cloud 접속 설정(cloud.json)의 battleServerPort와 같아야 함
+    environment:
+      MAIN_SERVER_URL: ${MAIN_SERVER_URL:-http://server:3000}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}   # 메인 서버와 같은 값
+      BATTLE_PORT: 7777
+      BATTLE_ROOM_WARN: ${BATTLE_ROOM_WARN:-10}
+    restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
