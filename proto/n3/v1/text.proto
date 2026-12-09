@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// 클라이언트 화면 문구표. 원본은 GRAFTWAKE/Content/n3.v1.TextTable/<언어>.json (예: ko.json).
+// 코드는 키로만 문구를 찾으므로, 문구 수정·언어 추가는 JSON만 바꾸면 된다.
+message TextTable {
+  // 키 → 문구. 키 예: "auth.login", "auth.login_result.InvalidId".
+  // 문구 안의 {0}, {1}은 코드가 넘긴 값으로 바뀐다.
+  map<string, string> entries = 1;
+}
