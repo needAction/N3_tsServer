@@ -10,7 +10,8 @@ process.env.INTERNAL_API_KEY ??= 'test-internal-key';
 const { config } = await import('../src/config/index.js');
 const { loadContent, setContent } = await import('../src/content/store.js');
 const { buildServer } = await import('../src/http/server.js');
-const { PlayerRequestSchema, JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema } = await import('../src/generated/n3/v1/room_pb.js');
+const { asPlayer } = await import('./helpers/asPlayer.js');
+const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema } = await import('../src/generated/n3/v1/room_pb.js');
 const { BattleSetupRequestSchema, BattleSetupSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const { MapDefinitionSchema } = await import('../src/generated/n3/v1/map_pb.js');
 
@@ -43,10 +44,10 @@ test('방 시작 시 콘텐츠 맵이 내부 API로 전투 서버에 전달된�
 
   const host = `host-${randomUUID()}`;
   const guest = `guest-${randomUUID()}`;
-  const room = fromBinary(RoomSchema, await post('/rooms/create', PlayerRequestSchema, { playerId: host }));
-  await post('/rooms/join', JoinRoomRequestSchema, { playerId: guest, roomId: room.roomId });
-  await post('/rooms/ready', SetReadyRequestSchema, { playerId: guest, ready: true });
-  await post('/rooms/start', PlayerRequestSchema, { playerId: host });
+  const room = fromBinary(RoomSchema, (await asPlayer(app, host, '/rooms/create')).rawPayload);
+  await asPlayer(app, guest, '/rooms/join', JoinRoomRequestSchema, { roomId: room.roomId });
+  await asPlayer(app, guest, '/rooms/ready', SetReadyRequestSchema, { ready: true });
+  assert.equal((await asPlayer(app, host, '/rooms/start')).statusCode, 200);
 
   const setup = fromBinary(
     BattleSetupSchema,

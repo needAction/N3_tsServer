@@ -35,29 +35,32 @@ message Invite {
   string to_id = 3;
 }
 
-// player_id 만 필요한 요청 (/rooms/create, /rooms/start, /rooms/mine, /rooms/leave, /invites/list)
-message PlayerRequest {
-  string player_id = 1;
-}
+// 방·초대 API 는 모두 헤더 Authorization: Bearer <access_token> 이 필요하다 (없거나 틀리면 401).
+// 요청한 사람은 토큰으로 정한다. 예전 player_id 필드(1)는 쓰지 않는다.
+// /rooms/create, /rooms/start, /rooms/mine, /rooms/leave, /invites/list 는 본문이 없다.
 
 message JoinRoomRequest {
-  string player_id = 1;
+  reserved 1;
+  reserved "player_id";
   string room_id = 2;
 }
 
 // 입장 유저 전용. 방장이 보내면 400
 message SetReadyRequest {
-  string player_id = 1;
+  reserved 1;
+  reserved "player_id";
   bool ready = 2;
 }
 
 message InviteRequest {
-  string player_id = 1;
+  reserved 1;
+  reserved "player_id";
   string target_id = 2;
 }
 
 message AcceptInviteRequest {
-  string player_id = 1;
+  reserved 1;
+  reserved "player_id";
   string invite_id = 2;
 }
 

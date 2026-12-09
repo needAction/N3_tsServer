@@ -1,18 +1,18 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   AcceptInviteRequestSchema,
   InviteListSchema,
   InviteRequestSchema,
   InviteSchema,
   JoinRoomRequestSchema,
-  PlayerRequestSchema,
   RoomListSchema,
   RoomSchema,
   RoomState,
   SetReadyRequestSchema,
 } from '../../generated/n3/v1/room_pb.js';
 import * as rooms from '../../matchmaking/rooms.js';
+import { requireAuth } from '../auth-guard.js';
 import { decodeBody, sendProto } from '../protobuf.js';
 
 const toRoom = (r: rooms.Room): MessageInitShape<typeof RoomSchema> => ({
@@ -29,66 +29,63 @@ const toInvite = (i: rooms.Invite): MessageInitShape<typeof InviteSchema> => ({
   toId: i.toId,
 });
 
-/** player_id 가 비어 있으면 400, 있으면 접속 시각 갱신 */
-function player(playerId: string): string {
-  if (!playerId) throw new rooms.MatchError(400, 'player_id required');
-  rooms.touch(playerId);
-  return playerId;
+/** 토큰으로 확인한 요청자. 접속 시각도 갱신한다 */
+function player(req: FastifyRequest): string {
+  rooms.touch(req.playerId);
+  return req.playerId;
 }
 
+/** 방·초대 API. 모두 액세스 토큰이 필요하고, 요청자는 토큰으로만 정한다 (본문의 아이디를 믿지 않음) */
 export async function roomRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/rooms', async (_req, reply) => {
-    rooms.touch();
+  requireAuth(app);
+
+  app.get('/rooms', async (req, reply) => {
+    player(req);
     return sendProto(reply, RoomListSchema, { rooms: rooms.listRooms().map(toRoom) });
   });
 
   app.post('/rooms/create', async (req, reply) => {
-    const { playerId } = decodeBody(PlayerRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.createRoom(player(playerId))));
+    return sendProto(reply, RoomSchema, toRoom(rooms.createRoom(player(req))));
   });
 
   app.post('/rooms/join', async (req, reply) => {
-    const { playerId, roomId } = decodeBody(JoinRoomRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.joinRoom(player(playerId), roomId)));
+    const { roomId } = decodeBody(JoinRoomRequestSchema, req.body);
+    return sendProto(reply, RoomSchema, toRoom(rooms.joinRoom(player(req), roomId)));
   });
 
   app.post('/rooms/ready', async (req, reply) => {
-    const { playerId, ready } = decodeBody(SetReadyRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.setReady(player(playerId), ready)));
+    const { ready } = decodeBody(SetReadyRequestSchema, req.body);
+    return sendProto(reply, RoomSchema, toRoom(rooms.setReady(player(req), ready)));
   });
 
   app.post('/rooms/start', async (req, reply) => {
-    const { playerId } = decodeBody(PlayerRequestSchema, req.body);
-    const room = rooms.startRoom(player(playerId));
+    const room = rooms.startRoom(player(req));
     // 저장에 실패하면 500. 방은 메모리에서 시작된 상태이므로 방장이 다시 요청하면 같은 방으로 다시 저장한다
     await rooms.persistStartedRoom(room);
     return sendProto(reply, RoomSchema, toRoom(room));
   });
 
   app.post('/rooms/mine', async (req, reply) => {
-    const { playerId } = decodeBody(PlayerRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.getMyRoom(player(playerId))));
+    return sendProto(reply, RoomSchema, toRoom(rooms.getMyRoom(player(req))));
   });
 
   app.post('/rooms/leave', async (req, reply) => {
-    const { playerId } = decodeBody(PlayerRequestSchema, req.body);
-    rooms.leaveRoom(player(playerId));
+    rooms.leaveRoom(player(req));
     return reply.code(204).send();
   });
 
   app.post('/invites', async (req, reply) => {
-    const { playerId, targetId } = decodeBody(InviteRequestSchema, req.body);
-    return sendProto(reply, InviteSchema, toInvite(rooms.sendInvite(player(playerId), targetId)));
+    const { targetId } = decodeBody(InviteRequestSchema, req.body);
+    return sendProto(reply, InviteSchema, toInvite(rooms.sendInvite(player(req), targetId)));
   });
 
   app.post('/invites/list', async (req, reply) => {
-    const { playerId } = decodeBody(PlayerRequestSchema, req.body);
-    return sendProto(reply, InviteListSchema, { invites: rooms.listInvites(player(playerId)).map(toInvite) });
+    return sendProto(reply, InviteListSchema, { invites: rooms.listInvites(player(req)).map(toInvite) });
   });
 
   app.post('/invites/accept', async (req, reply) => {
-    const { playerId, inviteId } = decodeBody(AcceptInviteRequestSchema, req.body);
-    const room = rooms.acceptInvite(player(playerId), inviteId);
+    const { inviteId } = decodeBody(AcceptInviteRequestSchema, req.body);
+    const room = rooms.acceptInvite(player(req), inviteId);
     await rooms.persistStartedRoom(room);
     return sendProto(reply, RoomSchema, toRoom(room));
   });

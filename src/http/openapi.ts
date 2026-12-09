@@ -17,7 +17,6 @@ import {
   InviteRequestSchema,
   InviteSchema,
   JoinRoomRequestSchema,
-  PlayerRequestSchema,
   RoomListSchema,
   RoomSchema,
   SetReadyRequestSchema,
@@ -42,7 +41,7 @@ interface Operation {
   errors: Partial<Record<400 | 401 | 403 | 404 | 409, string>>;
 }
 
-const PLAYER_ID_REQUIRED = 'player_id 가 비어 있음';
+const UNAUTHORIZED = 'Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨';
 
 const OPERATIONS: Operation[] = [
   {
@@ -72,7 +71,8 @@ const OPERATIONS: Operation[] = [
     summary: '로그인',
     description:
       '결과는 항상 200 이고 응답의 `error` 로 구분한다: 0 성공, 1 없는 아이디, 2 비밀번호 틀림. ' +
-      '토큰은 아직 없다 (방 API 는 player_id 를 그대로 믿는다).',
+      '성공하면 `access_token` 을 준다. 방·초대 API 의 `Authorization: Bearer` 헤더에 넣는다. ' +
+      '로그인할 때마다 새 토큰이 나오고 그 아이디의 이전 토큰은 무효가 된다 (12시간 후 만료).',
     request: { schema: LoginRequestSchema, example: { id: 'alice', password: 'password123' } },
     response: LoginResponseSchema,
     errors: {},
@@ -83,25 +83,24 @@ const OPERATIONS: Operation[] = [
     tag: 'rooms',
     summary: '입장 가능한 방 목록 (WAITING, 정원 미달)',
     response: RoomListSchema,
-    errors: {},
+    errors: { 401: UNAUTHORIZED },
   },
   {
     method: 'post',
     path: '/rooms/create',
     tag: 'rooms',
     summary: '방 만들기 (만든 사람이 방장)',
-    request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
     response: RoomSchema,
-    errors: { 400: `${PLAYER_ID_REQUIRED} / 이미 대기 중인 방에 있음` },
+    errors: { 400: '이미 대기 중인 방에 있음', 401: UNAUTHORIZED },
   },
   {
     method: 'post',
     path: '/rooms/join',
     tag: 'rooms',
     summary: '방 입장 (입장 유저는 미준비 상태)',
-    request: { schema: JoinRoomRequestSchema, example: { playerId: 'bob', roomId: 'ROOM_ID' } },
+    request: { schema: JoinRoomRequestSchema, example: { roomId: 'ROOM_ID' } },
     response: RoomSchema,
-    errors: { 400: `${PLAYER_ID_REQUIRED} / 이미 대기 중인 방에 있음 / 방이 가득 참`, 404: '방이 없거나 이미 시작됨' },
+    errors: { 400: '이미 대기 중인 방에 있음 / 방이 가득 참', 401: UNAUTHORIZED, 404: '방이 없거나 이미 시작됨' },
   },
   {
     method: 'post',
@@ -111,9 +110,9 @@ const OPERATIONS: Operation[] = [
     description:
       '준비 상태만 바꾸며 방은 WAITING 을 유지한다. 준비하면 응답의 `can_start` 가 true 가 된다. ' +
       '방장은 준비 요청을 보내지 않는다. 시작된 방에 보내면 변경 없이 방을 돌려준다.',
-    request: { schema: SetReadyRequestSchema, example: { playerId: 'bob', ready: true } },
+    request: { schema: SetReadyRequestSchema, example: { ready: true } },
     response: RoomSchema,
-    errors: { 400: `${PLAYER_ID_REQUIRED} / 방장이 요청함`, 404: '방에 있지 않음' },
+    errors: { 400: '방장이 요청함', 401: UNAUTHORIZED, 404: '방에 있지 않음' },
   },
   {
     method: 'post',
@@ -125,10 +124,9 @@ const OPERATIONS: Operation[] = [
       '이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). ' +
       '응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 room_id 로 전투 서버에 접속해 맵을 받는다. ' +
       '전투 서버는 `/internal/battles/setup` 으로 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.',
-    request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
     response: RoomSchema,
     errors: {
-      400: PLAYER_ID_REQUIRED,
+      401: UNAUTHORIZED,
       403: '방장이 아님 (입장 유저의 시작 요청)',
       404: '방에 있지 않음',
       409: '정원 미달 (방장 혼자) / 입장 유저가 준비하지 않음 (미준비, 준비 취소, 퇴장 직후)',
@@ -140,9 +138,8 @@ const OPERATIONS: Operation[] = [
     tag: 'rooms',
     summary: '내 방 상태 (1~3초 폴링용)',
     description: 'Unity 는 이 응답의 `state`, `can_start` 로 화면을 갱신한다. STARTED 가 되면 room_id 로 전투 서버에 접속한다.',
-    request: { schema: PlayerRequestSchema, example: { playerId: 'alice' } },
     response: RoomSchema,
-    errors: { 400: PLAYER_ID_REQUIRED, 404: '방에 있지 않음' },
+    errors: { 401: UNAUTHORIZED, 404: '방에 있지 않음' },
   },
   {
     method: 'post',
@@ -150,35 +147,33 @@ const OPERATIONS: Operation[] = [
     tag: 'rooms',
     summary: '방 나가기. 방장이 나가면 방 삭제',
     description: '방에 없어도 204.',
-    request: { schema: PlayerRequestSchema, example: { playerId: 'bob' } },
-    errors: { 400: PLAYER_ID_REQUIRED },
+    errors: { 401: UNAUTHORIZED },
   },
   {
     method: 'post',
     path: '/invites',
     tag: 'invites',
     summary: '초대 보내기 (30초 후 만료)',
-    request: { schema: InviteRequestSchema, example: { playerId: 'alice', targetId: 'bob' } },
+    request: { schema: InviteRequestSchema, example: { targetId: 'bob' } },
     response: InviteSchema,
-    errors: { 400: `${PLAYER_ID_REQUIRED} / target_id 가 비었거나 자기 자신` },
+    errors: { 400: 'target_id 가 비었거나 자기 자신', 401: UNAUTHORIZED },
   },
   {
     method: 'post',
     path: '/invites/list',
     tag: 'invites',
     summary: '받은 초대 목록 (로비 폴링용)',
-    request: { schema: PlayerRequestSchema, example: { playerId: 'bob' } },
     response: InviteListSchema,
-    errors: { 400: PLAYER_ID_REQUIRED },
+    errors: { 401: UNAUTHORIZED },
   },
   {
     method: 'post',
     path: '/invites/accept',
     tag: 'invites',
     summary: '초대 수락. 두 사람의 방이 만들어지고 바로 시작',
-    request: { schema: AcceptInviteRequestSchema, example: { playerId: 'bob', inviteId: 'INVITE_ID' } },
+    request: { schema: AcceptInviteRequestSchema, example: { inviteId: 'INVITE_ID' } },
     response: RoomSchema,
-    errors: { 400: `${PLAYER_ID_REQUIRED} / 초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음`, 404: '초대가 없거나 만료됨' },
+    errors: { 400: '초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음', 401: UNAUTHORIZED, 404: '초대가 없거나 만료됨' },
   },
   {
     method: 'post',
@@ -292,6 +287,8 @@ function buildSchemas(roots: DescMessage[]): Record<string, Json> {
 
 // ---- 바이너리 요청 예시 ----
 
+const needsToken = (op: Operation) => op.tag === 'rooms' || op.tag === 'invites';
+
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex').replace(/(..)(?!$)/g, '$1 ');
 
 /** 평평한 요청 메시지(문자열·bool·반복 문자열)를 protobuf 텍스트 형식으로 */
@@ -308,7 +305,7 @@ function textFormat(schema: DescMessage, example: Json): string {
 function requestExample(op: Operation, schema: DescMessage, example: Json): string {
   const bytes = toBinary(schema, create(schema, example as MessageInitShape<typeof schema>));
   const file = `${schema.file.name}.proto`;
-  const header = op.tag === 'internal' ? ` -H '${INTERNAL_KEY_HEADER}: <INTERNAL_API_KEY>'` : '';
+  const header = op.tag === 'internal' ? ` -H '${INTERNAL_KEY_HEADER}: <INTERNAL_API_KEY>'` : needsToken(op) ? ` -H 'authorization: Bearer <ACCESS_TOKEN>'` : '';
   const decode = op.response
     ? ` \\\n  | npx protoc -I proto --decode=${op.response.typeName} ${op.response.file.name}.proto`
     : '';
@@ -351,6 +348,10 @@ N3 메인 서버 API (개발용 문서).
 Swagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).
 POST 는 각 API 설명의 바이너리 예시를 쓰세요. \`npx protoc\` 는 이 저장소의 devDependency 이며 저장소 루트에서 실행합니다.
 
+### 인증
+방·초대 API(\`/rooms*\`, \`/invites*\`)는 \`Authorization: Bearer <access_token>\` 헤더가 필요합니다. 토큰은 \`/auth/login\` 응답으로 받습니다.
+요청한 사람은 토큰으로 정해지며, 요청 본문에는 아이디를 넣지 않습니다. 본문이 없는 POST 도 있습니다 (스키마에 요청 본문이 없는 API).
+
 ### 내부 API
 \`/internal/*\` 는 전투 동기화 서버 전용이며 \`${INTERNAL_KEY_HEADER}\` 헤더가 필요합니다 (서버의 \`INTERNAL_API_KEY\` 와 같은 값).
 `.trim();
@@ -388,6 +389,7 @@ export function buildOpenApiDocument(): StaticDocumentSpec['document'] {
           },
         }),
         ...(op.tag === 'internal' && { security: [{ internalKey: [] }] }),
+        ...(needsToken(op) && { security: [{ accessToken: [] }] }),
         responses,
       },
     };
@@ -402,14 +404,19 @@ export function buildOpenApiDocument(): StaticDocumentSpec['document'] {
     tags: [
       { name: 'health', description: '상태 확인' },
       { name: 'auth', description: '회원가입, 로그인' },
-      { name: 'rooms', description: '커스텀 룸 (2인)' },
-      { name: 'invites', description: '초대 매칭' },
+      { name: 'rooms', description: '커스텀 룸 (2인). Bearer 토큰 필요' },
+      { name: 'invites', description: '초대 매칭. Bearer 토큰 필요' },
       { name: 'internal', description: `전투 동기화 서버 전용. \`${INTERNAL_KEY_HEADER}\` 헤더 필요` },
     ],
     paths,
     components: {
       schemas: buildSchemas(messages),
       securitySchemes: {
+        accessToken: {
+          type: 'http',
+          scheme: 'bearer',
+          description: '/auth/login 응답의 access_token. 방·초대 API 전용',
+        },
         internalKey: {
           type: 'apiKey',
           in: 'header',

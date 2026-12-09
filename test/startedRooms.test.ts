@@ -15,7 +15,8 @@ const { mongoStartedRoomStore, ensureStartedRoomIndexes, restoreStartedRooms, st
   '../src/matchmaking/startedRooms.js'
 );
 const { battleResultsCollection } = await import('../src/matchmaking/battleResults.js');
-const { PlayerRequestSchema, JoinRoomRequestSchema, SetReadyRequestSchema, InviteRequestSchema, InviteSchema, AcceptInviteRequestSchema, RoomSchema, RoomState } =
+const { asPlayer } = await import('./helpers/asPlayer.js');
+const { JoinRoomRequestSchema, SetReadyRequestSchema, InviteRequestSchema, InviteSchema, AcceptInviteRequestSchema, RoomSchema, RoomState } =
   await import('../src/generated/n3/v1/room_pb.js');
 const { BattleSetupRequestSchema, BattleSetupSchema, BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 
@@ -51,10 +52,10 @@ async function call<Req extends DescMessage>(url: string, schema: Req, body: Mes
 async function startViaRoom(): Promise<{ roomId: string; a: string; b: string }> {
   const a = `a-${randomUUID()}`;
   const b = `b-${randomUUID()}`;
-  const created = fromBinary(RoomSchema, (await call('/rooms/create', PlayerRequestSchema, { playerId: a })).rawPayload);
-  await call('/rooms/join', JoinRoomRequestSchema, { playerId: b, roomId: created.roomId });
-  await call('/rooms/ready', SetReadyRequestSchema, { playerId: b, ready: true });
-  const res = await call('/rooms/start', PlayerRequestSchema, { playerId: a });
+  const created = fromBinary(RoomSchema, (await asPlayer(app, a, '/rooms/create')).rawPayload);
+  await asPlayer(app, b, '/rooms/join', JoinRoomRequestSchema, { roomId: created.roomId });
+  await asPlayer(app, b, '/rooms/ready', SetReadyRequestSchema, { ready: true });
+  const res = await asPlayer(app, a, '/rooms/start');
   assert.equal(res.statusCode, 200);
   assert.equal(fromBinary(RoomSchema, res.rawPayload).state, RoomState.STARTED);
   return { roomId: created.roomId, a, b };
@@ -78,7 +79,7 @@ describe('started_rooms', () => {
   test('시작 요청을 다시 보내도 저장된 내용(시드)은 그대로', async () => {
     const { roomId, a } = await startViaRoom();
     const before = await startedRoomsCollection().findOne({ _id: roomId });
-    assert.equal((await call('/rooms/start', PlayerRequestSchema, { playerId: a })).statusCode, 200);
+    assert.equal((await asPlayer(app, a, '/rooms/start')).statusCode, 200);
     const again = await startedRoomsCollection().findOne({ _id: roomId });
     assert.equal(again?.seed, before?.seed);
     assert.equal(await startedRoomsCollection().countDocuments({ _id: roomId }), 1);
@@ -87,9 +88,9 @@ describe('started_rooms', () => {
   test('초대 수락으로 시작된 방도 저장된다', async () => {
     const a = `a-${randomUUID()}`;
     const b = `b-${randomUUID()}`;
-    await call('/rooms/mine', PlayerRequestSchema, { playerId: a }); // a 접속 상태로 만들기 (404 무시)
-    const invite = fromBinary(InviteSchema, (await call('/invites', InviteRequestSchema, { playerId: a, targetId: b })).rawPayload);
-    const res = await call('/invites/accept', AcceptInviteRequestSchema, { playerId: b, inviteId: invite.inviteId });
+    await asPlayer(app, a, '/rooms/mine'); // a 접속 상태로 만들기 (404 무시)
+    const invite = fromBinary(InviteSchema, (await asPlayer(app, a, '/invites', InviteRequestSchema, { targetId: b })).rawPayload);
+    const res = await asPlayer(app, b, '/invites/accept', AcceptInviteRequestSchema, { inviteId: invite.inviteId });
     assert.equal(res.statusCode, 200);
     const room = fromBinary(RoomSchema, res.rawPayload);
     assert.ok(await startedRoomsCollection().findOne({ _id: room.roomId }));
@@ -108,7 +109,7 @@ describe('started_rooms', () => {
     assert.deepEqual(fromBinary(BattleSetupSchema, res.rawPayload).playerIds, [a, b]);
 
     // 플레이어도 자기 방이 STARTED 인 것을 다시 본다
-    const mine = await call('/rooms/mine', PlayerRequestSchema, { playerId: b });
+    const mine = await asPlayer(app, b, '/rooms/mine');
     assert.equal(fromBinary(RoomSchema, mine.rawPayload).state, RoomState.STARTED);
 
     assert.equal((await report(roomId, [a])).statusCode, 204);

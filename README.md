@@ -132,9 +132,9 @@ N3_project/             ← 공통 상위 폴더
 - 본문이 protobuf 바이너리라서 Swagger UI 의 **Try it out 은 GET 만** 됩니다. POST 는 각 API 설명에 있는 바이너리(hex) 예시나 아래 명령을 저장소 루트에서 실행합니다.
 
 ```bash
-echo 'player_id: "alice"' \
-  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \
-  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/create \
+echo 'room_id: "ROOM_ID"' \
+  | npx protoc -I proto --encode=n3.v1.JoinRoomRequest n3/v1/room.proto \
+  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'authorization: Bearer <ACCESS_TOKEN>' http://localhost:3000/rooms/join \
   | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto
 ```
 
@@ -146,20 +146,21 @@ echo 'player_id: "alice"' \
 | --- | --- | --- | --- |
 | GET | `/health` | → `HealthResponse` | 서버 상태 확인 |
 | POST | `/auth/register` | `RegisterRequest` → `RegisterResponse` | 회원가입. 항상 200, `error`: 0 성공 / 1 이미 있는 아이디 / 2 아이디 형식 틀림 / 3 비밀번호 형식 틀림 |
-| POST | `/auth/login` | `LoginRequest` → `LoginResponse` | 로그인. 항상 200, `error`: 0 성공 / 1 없는 아이디 / 2 비밀번호 틀림 |
+| POST | `/auth/login` | `LoginRequest` → `LoginResponse` | 로그인. 항상 200, `error`: 0 성공 / 1 없는 아이디 / 2 비밀번호 틀림. 성공하면 `access_token` |
 | GET | `/rooms` | → `RoomList` | 입장 가능한 방 목록 |
-| POST | `/rooms/create` | `PlayerRequest` → `Room` | 방 만들기 (만든 사람이 방장) |
+| POST | `/rooms/create` | (본문 없음) → `Room` | 방 만들기 (만든 사람이 방장) |
 | POST | `/rooms/join` | `JoinRoomRequest` → `Room` | 방 입장 |
 | POST | `/rooms/ready` | `SetReadyRequest` → `Room` | 입장 유저의 준비 / 준비 취소. 상태만 바꾸며 시작하지 않음. 방장이 보내면 400 |
-| POST | `/rooms/start` | `PlayerRequest` → `Room` | 방장 전용 게임 시작. 방장 아님 403, 정원 미달·입장 유저 미준비 409. 이미 시작된 방이면 그 방을 그대로 반환 |
-| POST | `/rooms/mine` | `PlayerRequest` → `Room` | 내 방 상태 (폴링용) |
-| POST | `/rooms/leave` | `PlayerRequest` → 204 | 방 나가기. 방장이 나가면 방 삭제 |
+| POST | `/rooms/start` | (본문 없음) → `Room` | 방장 전용 게임 시작. 방장 아님 403, 정원 미달·입장 유저 미준비 409. 이미 시작된 방이면 그 방을 그대로 반환 |
+| POST | `/rooms/mine` | (본문 없음) → `Room` | 내 방 상태 (폴링용) |
+| POST | `/rooms/leave` | (본문 없음) → 204 | 방 나가기. 방장이 나가면 방 삭제 |
 | POST | `/invites` | `InviteRequest` → `Invite` | 초대 보내기 (30초 후 만료) |
-| POST | `/invites/list` | `PlayerRequest` → `InviteList` | 받은 초대 목록 (폴링용) |
+| POST | `/invites/list` | (본문 없음) → `InviteList` | 받은 초대 목록 (폴링용) |
 | POST | `/invites/accept` | `AcceptInviteRequest` → `Room` | 초대 수락. 두 사람의 방이 만들어지고 바로 시작 |
 
 - 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 403 / 404 / 409)와 함께 돌려줍니다.
-- 접속(인증) API는 추가 예정입니다. 지금은 `player_id`를 클라이언트가 보낸 값 그대로 믿습니다.
+- `/rooms*`, `/invites*`는 헤더 `Authorization: Bearer <access_token>`이 필요합니다 (없거나 틀리면 401). 요청한 사람은 토큰으로 정하며 본문에 아이디를 넣지 않습니다.
+- 토큰은 `/auth/login`에 성공할 때마다 새로 발급되고, 그 아이디의 이전 토큰은 무효가 됩니다 (12시간 후 만료). 서버(MongoDB `sessions`)에는 해시만 저장합니다. 클라이언트는 저장하지 않고 접속할 때마다 로그인해 받습니다.
 
 ### 매칭 흐름
 
@@ -167,7 +168,7 @@ echo 'player_id: "alice"' \
   - B가 준비를 취소하거나 나가면 `can_start = false`로 돌아갑니다. 다시 들어오면 미준비 상태입니다.
   - 시작 요청이 중복되어도 시드·맵은 처음 한 번만 만들어집니다.
 - **초대 매칭**: A `/invites` → B `/invites/list` 로 확인 → B `/invites/accept` → 바로 `ROOM_STATE_STARTED`
-- **Unity 시작 버튼**: 방장 화면에서만 표시하고, 응답받은 `Room`의 `can_start`로 활성/비활성을 정합니다 (`/rooms/mine` 폴링, `/rooms/ready`·`/rooms/join` 응답 모두 동일). 클라이언트에서 조건을 따로 계산하지 않습니다. 버튼을 누르면 `/rooms/start`에 `PlayerRequest{player_id}`를 보내고, 409가 오면 (그 사이 준비 취소·퇴장) `/rooms/mine`으로 다시 갱신합니다. 응답 또는 폴링에서 `state == ROOM_STATE_STARTED`가 되면 양쪽 모두 `room_id`로 전투 서버에 접속하고, 맵은 전투 서버에서 받습니다.
+- **Unity 시작 버튼**: 방장 화면에서만 표시하고, 응답받은 `Room`의 `can_start`로 활성/비활성을 정합니다 (`/rooms/mine` 폴링, `/rooms/ready`·`/rooms/join` 응답 모두 동일). 클라이언트에서 조건을 따로 계산하지 않습니다. 버튼을 누르면 `/rooms/start`를 보내고, 409가 오면 (그 사이 준비 취소·퇴장) `/rooms/mine`으로 다시 갱신합니다. 응답 또는 폴링에서 `state == ROOM_STATE_STARTED`가 되면 양쪽 모두 `room_id`로 전투 서버에 접속하고, 맵은 전투 서버에서 받습니다.
 - 클라이언트는 1~3초마다 `/rooms/mine`(방에 있을 때) 또는 `/invites/list`(로비에 있을 때)를 호출합니다. 15초 넘게 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냅니다.
 - 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준). 재시작하면 대기 중인 방과 초대는 사라지고, **시작된 방은 MongoDB `started_rooms`에서 되살아납니다** (전투 결과 보고가 끊기지 않게).
 

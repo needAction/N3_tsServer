@@ -3,6 +3,7 @@ import { loadContent, setContent } from './content/store.js';
 import { connectMongo, closeMongo } from './db/mongo.js';
 import { buildServer } from './http/server.js';
 import { setStartedRoomStore } from './matchmaking/rooms.js';
+import { ensureSessionIndexes, mongoTokenStore, setTokenStore } from './session/tokens.js';
 import { ensureStartedRoomIndexes, mongoStartedRoomStore, restoreStartedRooms } from './matchmaking/startedRooms.js';
 
 async function main() {
@@ -17,6 +18,10 @@ async function main() {
   setStartedRoomStore(mongoStartedRoomStore());
   await ensureStartedRoomIndexes();
   const restored = await restoreStartedRooms();
+
+  // 액세스 토큰: 서버를 다시 시작해도 로그인 상태가 유지되도록 MongoDB 에 둔다
+  setTokenStore(mongoTokenStore());
+  await ensureSessionIndexes();
 
   const app = buildServer();
   await app.listen({ host: '0.0.0.0', port: config.port });

@@ -3,7 +3,7 @@
   "info": {
     "title": "N3 Server API",
     "version": "0.1.0",
-    "description": "N3 메인 서버 API (개발용 문서).\n\n### 형식\n- 모든 요청·응답 본문은 **`application/x-protobuf`** (protobuf 바이너리)입니다. JSON 이 아닙니다.\n- 아래 스키마는 `.proto` 메시지 구조를 보여 주기 위한 것이며, 필드명은 `.proto` 의 필드명, `field N` 은 필드 번호입니다.\n  enum 은 바이너리에서 숫자로 전송됩니다.\n- 실패 응답은 HTTP 상태 코드와 함께 `n3.v1.ErrorResponse` 를 돌려줍니다. 204 는 본문이 없습니다.\n- 요청 본문이 올바른 protobuf 가 아니면 현재 500 (`internal error`) 이 반환됩니다.\n\n### Swagger UI 제약\nSwagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).\nPOST 는 각 API 설명의 바이너리 예시를 쓰세요. `npx protoc` 는 이 저장소의 devDependency 이며 저장소 루트에서 실행합니다.\n\n### 내부 API\n`/internal/*` 는 전투 동기화 서버 전용이며 `x-internal-key` 헤더가 필요합니다 (서버의 `INTERNAL_API_KEY` 와 같은 값)."
+    "description": "N3 메인 서버 API (개발용 문서).\n\n### 형식\n- 모든 요청·응답 본문은 **`application/x-protobuf`** (protobuf 바이너리)입니다. JSON 이 아닙니다.\n- 아래 스키마는 `.proto` 메시지 구조를 보여 주기 위한 것이며, 필드명은 `.proto` 의 필드명, `field N` 은 필드 번호입니다.\n  enum 은 바이너리에서 숫자로 전송됩니다.\n- 실패 응답은 HTTP 상태 코드와 함께 `n3.v1.ErrorResponse` 를 돌려줍니다. 204 는 본문이 없습니다.\n- 요청 본문이 올바른 protobuf 가 아니면 현재 500 (`internal error`) 이 반환됩니다.\n\n### Swagger UI 제약\nSwagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).\nPOST 는 각 API 설명의 바이너리 예시를 쓰세요. `npx protoc` 는 이 저장소의 devDependency 이며 저장소 루트에서 실행합니다.\n\n### 인증\n방·초대 API(`/rooms*`, `/invites*`)는 `Authorization: Bearer <access_token>` 헤더가 필요합니다. 토큰은 `/auth/login` 응답으로 받습니다.\n요청한 사람은 토큰으로 정해지며, 요청 본문에는 아이디를 넣지 않습니다. 본문이 없는 POST 도 있습니다 (스키마에 요청 본문이 없는 API).\n\n### 내부 API\n`/internal/*` 는 전투 동기화 서버 전용이며 `x-internal-key` 헤더가 필요합니다 (서버의 `INTERNAL_API_KEY` 와 같은 값)."
   },
   "tags": [
     {
@@ -16,11 +16,11 @@
     },
     {
       "name": "rooms",
-      "description": "커스텀 룸 (2인)"
+      "description": "커스텀 룸 (2인). Bearer 토큰 필요"
     },
     {
       "name": "invites",
-      "description": "초대 매칭"
+      "description": "초대 매칭. Bearer 토큰 필요"
     },
     {
       "name": "internal",
@@ -86,7 +86,7 @@
           "auth"
         ],
         "summary": "로그인",
-        "description": "결과는 항상 200 이고 응답의 `error` 로 구분한다: 0 성공, 1 없는 아이디, 2 비밀번호 틀림. 토큰은 아직 없다 (방 API 는 player_id 를 그대로 믿는다).\n\n**요청 예시** `n3.v1.LoginRequest { id: \"alice\" password: \"password123\" }`\n\n바이너리(hex, 20 bytes): `0a 05 61 6c 69 63 65 12 0b 70 61 73 73 77 6f 72 64 31 32 33`\n\n```sh\necho 'id: \"alice\" password: \"password123\"' \\\n  | npx protoc -I proto --encode=n3.v1.LoginRequest n3/v1/auth.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/auth/login \\\n  | npx protoc -I proto --decode=n3.v1.LoginResponse n3/v1/auth.proto\n```",
+        "description": "결과는 항상 200 이고 응답의 `error` 로 구분한다: 0 성공, 1 없는 아이디, 2 비밀번호 틀림. 성공하면 `access_token` 을 준다. 방·초대 API 의 `Authorization: Bearer` 헤더에 넣는다. 로그인할 때마다 새 토큰이 나오고 그 아이디의 이전 토큰은 무효가 된다 (12시간 후 만료).\n\n**요청 예시** `n3.v1.LoginRequest { id: \"alice\" password: \"password123\" }`\n\n바이너리(hex, 20 bytes): `0a 05 61 6c 69 63 65 12 0b 70 61 73 73 77 6f 72 64 31 32 33`\n\n```sh\necho 'id: \"alice\" password: \"password123\"' \\\n  | npx protoc -I proto --encode=n3.v1.LoginRequest n3/v1/auth.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/auth/login \\\n  | npx protoc -I proto --decode=n3.v1.LoginResponse n3/v1/auth.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.LoginRequest` 바이너리",
@@ -118,6 +118,11 @@
           "rooms"
         ],
         "summary": "입장 가능한 방 목록 (WAITING, 정원 미달)",
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.RoomList`",
@@ -125,6 +130,16 @@
               "application/x-protobuf": {
                 "schema": {
                   "$ref": "#/components/schemas/n3.v1.RoomList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
                 }
               }
             }
@@ -138,18 +153,11 @@
           "rooms"
         ],
         "summary": "방 만들기 (만든 사람이 방장)",
-        "description": "**요청 예시** `n3.v1.PlayerRequest { player_id: \"alice\" }`\n\n바이너리(hex, 7 bytes): `0a 05 61 6c 69 63 65`\n\n```sh\necho 'player_id: \"alice\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/create \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
-        "requestBody": {
-          "required": true,
-          "description": "`n3.v1.PlayerRequest` 바이너리",
-          "content": {
-            "application/x-protobuf": {
-              "schema": {
-                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
-              }
-            }
+        "security": [
+          {
+            "accessToken": []
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.Room`",
@@ -162,7 +170,17 @@
             }
           },
           "400": {
-            "description": "Bad Request: player_id 가 비어 있음 / 이미 대기 중인 방에 있음",
+            "description": "Bad Request: 이미 대기 중인 방에 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -180,7 +198,7 @@
           "rooms"
         ],
         "summary": "방 입장 (입장 유저는 미준비 상태)",
-        "description": "**요청 예시** `n3.v1.JoinRoomRequest { player_id: \"bob\" room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 14 bytes): `0a 03 62 6f 62 12 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'player_id: \"bob\" room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.JoinRoomRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/join \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "description": "**요청 예시** `n3.v1.JoinRoomRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `12 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.JoinRoomRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'authorization: Bearer <ACCESS_TOKEN>' http://localhost:3000/rooms/join \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.JoinRoomRequest` 바이너리",
@@ -192,6 +210,11 @@
             }
           }
         },
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.Room`",
@@ -204,7 +227,17 @@
             }
           },
           "400": {
-            "description": "Bad Request: player_id 가 비어 있음 / 이미 대기 중인 방에 있음 / 방이 가득 참",
+            "description": "Bad Request: 이미 대기 중인 방에 있음 / 방이 가득 참",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -232,7 +265,7 @@
           "rooms"
         ],
         "summary": "입장 유저의 준비 / 준비 취소",
-        "description": "준비 상태만 바꾸며 방은 WAITING 을 유지한다. 준비하면 응답의 `can_start` 가 true 가 된다. 방장은 준비 요청을 보내지 않는다. 시작된 방에 보내면 변경 없이 방을 돌려준다.\n\n**요청 예시** `n3.v1.SetReadyRequest { player_id: \"bob\" ready: true }`\n\n바이너리(hex, 7 bytes): `0a 03 62 6f 62 10 01`\n\n```sh\necho 'player_id: \"bob\" ready: true' \\\n  | npx protoc -I proto --encode=n3.v1.SetReadyRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/ready \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "description": "준비 상태만 바꾸며 방은 WAITING 을 유지한다. 준비하면 응답의 `can_start` 가 true 가 된다. 방장은 준비 요청을 보내지 않는다. 시작된 방에 보내면 변경 없이 방을 돌려준다.\n\n**요청 예시** `n3.v1.SetReadyRequest { ready: true }`\n\n바이너리(hex, 2 bytes): `10 01`\n\n```sh\necho 'ready: true' \\\n  | npx protoc -I proto --encode=n3.v1.SetReadyRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'authorization: Bearer <ACCESS_TOKEN>' http://localhost:3000/rooms/ready \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.SetReadyRequest` 바이너리",
@@ -244,6 +277,11 @@
             }
           }
         },
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.Room`",
@@ -256,7 +294,17 @@
             }
           },
           "400": {
-            "description": "Bad Request: player_id 가 비어 있음 / 방장이 요청함",
+            "description": "Bad Request: 방장이 요청함",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -284,18 +332,12 @@
           "rooms"
         ],
         "summary": "방장 전용 게임 시작",
-        "description": "서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 STARTED 로 바꾸고 맵을 한 번 생성한다. 이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). 응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 room_id 로 전투 서버에 접속해 맵을 받는다. 전투 서버는 `/internal/battles/setup` 으로 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.\n\n**요청 예시** `n3.v1.PlayerRequest { player_id: \"alice\" }`\n\n바이너리(hex, 7 bytes): `0a 05 61 6c 69 63 65`\n\n```sh\necho 'player_id: \"alice\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/start \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
-        "requestBody": {
-          "required": true,
-          "description": "`n3.v1.PlayerRequest` 바이너리",
-          "content": {
-            "application/x-protobuf": {
-              "schema": {
-                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
-              }
-            }
+        "description": "서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 STARTED 로 바꾸고 맵을 한 번 생성한다. 이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). 응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 room_id 로 전투 서버에 접속해 맵을 받는다. 전투 서버는 `/internal/battles/setup` 으로 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.",
+        "security": [
+          {
+            "accessToken": []
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.Room`",
@@ -307,8 +349,8 @@
               }
             }
           },
-          "400": {
-            "description": "Bad Request: player_id 가 비어 있음",
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -356,18 +398,12 @@
           "rooms"
         ],
         "summary": "내 방 상태 (1~3초 폴링용)",
-        "description": "Unity 는 이 응답의 `state`, `can_start` 로 화면을 갱신한다. STARTED 가 되면 room_id 로 전투 서버에 접속한다.\n\n**요청 예시** `n3.v1.PlayerRequest { player_id: \"alice\" }`\n\n바이너리(hex, 7 bytes): `0a 05 61 6c 69 63 65`\n\n```sh\necho 'player_id: \"alice\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/mine \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
-        "requestBody": {
-          "required": true,
-          "description": "`n3.v1.PlayerRequest` 바이너리",
-          "content": {
-            "application/x-protobuf": {
-              "schema": {
-                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
-              }
-            }
+        "description": "Unity 는 이 응답의 `state`, `can_start` 로 화면을 갱신한다. STARTED 가 되면 room_id 로 전투 서버에 접속한다.",
+        "security": [
+          {
+            "accessToken": []
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.Room`",
@@ -379,8 +415,8 @@
               }
             }
           },
-          "400": {
-            "description": "Bad Request: player_id 가 비어 있음",
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -408,24 +444,18 @@
           "rooms"
         ],
         "summary": "방 나가기. 방장이 나가면 방 삭제",
-        "description": "방에 없어도 204.\n\n**요청 예시** `n3.v1.PlayerRequest { player_id: \"bob\" }`\n\n바이너리(hex, 5 bytes): `0a 03 62 6f 62`\n\n```sh\necho 'player_id: \"bob\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/rooms/leave\n```",
-        "requestBody": {
-          "required": true,
-          "description": "`n3.v1.PlayerRequest` 바이너리",
-          "content": {
-            "application/x-protobuf": {
-              "schema": {
-                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
-              }
-            }
+        "description": "방에 없어도 204.",
+        "security": [
+          {
+            "accessToken": []
           }
-        },
+        ],
         "responses": {
           "204": {
             "description": "No Content (응답 본문 없음)"
           },
-          "400": {
-            "description": "Bad Request: player_id 가 비어 있음",
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -443,7 +473,7 @@
           "invites"
         ],
         "summary": "초대 보내기 (30초 후 만료)",
-        "description": "**요청 예시** `n3.v1.InviteRequest { player_id: \"alice\" target_id: \"bob\" }`\n\n바이너리(hex, 12 bytes): `0a 05 61 6c 69 63 65 12 03 62 6f 62`\n\n```sh\necho 'player_id: \"alice\" target_id: \"bob\"' \\\n  | npx protoc -I proto --encode=n3.v1.InviteRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/invites \\\n  | npx protoc -I proto --decode=n3.v1.Invite n3/v1/room.proto\n```",
+        "description": "**요청 예시** `n3.v1.InviteRequest { target_id: \"bob\" }`\n\n바이너리(hex, 5 bytes): `12 03 62 6f 62`\n\n```sh\necho 'target_id: \"bob\"' \\\n  | npx protoc -I proto --encode=n3.v1.InviteRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'authorization: Bearer <ACCESS_TOKEN>' http://localhost:3000/invites \\\n  | npx protoc -I proto --decode=n3.v1.Invite n3/v1/room.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.InviteRequest` 바이너리",
@@ -455,6 +485,11 @@
             }
           }
         },
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.Invite`",
@@ -467,7 +502,17 @@
             }
           },
           "400": {
-            "description": "Bad Request: player_id 가 비어 있음 / target_id 가 비었거나 자기 자신",
+            "description": "Bad Request: target_id 가 비었거나 자기 자신",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -485,18 +530,11 @@
           "invites"
         ],
         "summary": "받은 초대 목록 (로비 폴링용)",
-        "description": "**요청 예시** `n3.v1.PlayerRequest { player_id: \"bob\" }`\n\n바이너리(hex, 5 bytes): `0a 03 62 6f 62`\n\n```sh\necho 'player_id: \"bob\"' \\\n  | npx protoc -I proto --encode=n3.v1.PlayerRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/invites/list \\\n  | npx protoc -I proto --decode=n3.v1.InviteList n3/v1/room.proto\n```",
-        "requestBody": {
-          "required": true,
-          "description": "`n3.v1.PlayerRequest` 바이너리",
-          "content": {
-            "application/x-protobuf": {
-              "schema": {
-                "$ref": "#/components/schemas/n3.v1.PlayerRequest"
-              }
-            }
+        "security": [
+          {
+            "accessToken": []
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.InviteList`",
@@ -508,8 +546,8 @@
               }
             }
           },
-          "400": {
-            "description": "Bad Request: player_id 가 비어 있음",
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -527,7 +565,7 @@
           "invites"
         ],
         "summary": "초대 수락. 두 사람의 방이 만들어지고 바로 시작",
-        "description": "**요청 예시** `n3.v1.AcceptInviteRequest { player_id: \"bob\" invite_id: \"INVITE_ID\" }`\n\n바이너리(hex, 16 bytes): `0a 03 62 6f 62 12 09 49 4e 56 49 54 45 5f 49 44`\n\n```sh\necho 'player_id: \"bob\" invite_id: \"INVITE_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.AcceptInviteRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' http://localhost:3000/invites/accept \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "description": "**요청 예시** `n3.v1.AcceptInviteRequest { invite_id: \"INVITE_ID\" }`\n\n바이너리(hex, 11 bytes): `12 09 49 4e 56 49 54 45 5f 49 44`\n\n```sh\necho 'invite_id: \"INVITE_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.AcceptInviteRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'authorization: Bearer <ACCESS_TOKEN>' http://localhost:3000/invites/accept \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.AcceptInviteRequest` 바이너리",
@@ -539,6 +577,11 @@
             }
           }
         },
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK: `n3.v1.Room`",
@@ -551,7 +594,17 @@
             }
           },
           "400": {
-            "description": "Bad Request: player_id 가 비어 있음 / 초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음",
+            "description": "Bad Request: 초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -815,6 +868,15 @@
               }
             ],
             "description": "field 1"
+          },
+          "access_token": {
+            "type": "string",
+            "description": "field 2"
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "field 3"
           }
         },
         "x-protobuf-message": "n3.v1.LoginResponse"
@@ -900,25 +962,10 @@
         ],
         "description": "enum n3.v1.RoomState: ROOM_STATE_UNSPECIFIED=0, ROOM_STATE_WAITING=1, ROOM_STATE_STARTED=2"
       },
-      "n3.v1.PlayerRequest": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.PlayerRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "player_id": {
-            "type": "string",
-            "description": "field 1"
-          }
-        },
-        "x-protobuf-message": "n3.v1.PlayerRequest"
-      },
       "n3.v1.JoinRoomRequest": {
         "type": "object",
         "description": "protobuf message `n3.v1.JoinRoomRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
         "properties": {
-          "player_id": {
-            "type": "string",
-            "description": "field 1"
-          },
           "room_id": {
             "type": "string",
             "description": "field 2"
@@ -930,10 +977,6 @@
         "type": "object",
         "description": "protobuf message `n3.v1.SetReadyRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
         "properties": {
-          "player_id": {
-            "type": "string",
-            "description": "field 1"
-          },
           "ready": {
             "type": "boolean",
             "description": "field 2"
@@ -945,10 +988,6 @@
         "type": "object",
         "description": "protobuf message `n3.v1.InviteRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
         "properties": {
-          "player_id": {
-            "type": "string",
-            "description": "field 1"
-          },
           "target_id": {
             "type": "string",
             "description": "field 2"
@@ -993,10 +1032,6 @@
         "type": "object",
         "description": "protobuf message `n3.v1.AcceptInviteRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
         "properties": {
-          "player_id": {
-            "type": "string",
-            "description": "field 1"
-          },
           "invite_id": {
             "type": "string",
             "description": "field 2"
@@ -1232,6 +1267,11 @@
       }
     },
     "securitySchemes": {
+      "accessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "/auth/login 응답의 access_token. 방·초대 API 전용"
+      },
       "internalKey": {
         "type": "apiKey",
         "in": "header",

@@ -12,6 +12,7 @@ const { connectMongo, closeMongo, getDb } = await import('../src/db/mongo.js');
 const { buildServer } = await import('../src/http/server.js');
 const { usersCollection } = await import('../src/session/users.js');
 const { hashPassword, verifyPassword } = await import('../src/session/password.js');
+const tokens = await import('../src/session/tokens.js');
 const { LoginError, LoginRequestSchema, LoginResponseSchema, RegisterError, RegisterRequestSchema, RegisterResponseSchema } =
   await import('../src/generated/n3/v1/auth_pb.js');
 
@@ -47,8 +48,8 @@ async function post<Req extends DescMessage, Res extends DescMessage>(
 
 const register = (id: string, password: string) =>
   post('/auth/register', RegisterRequestSchema, { id, password }, RegisterResponseSchema).then((r) => r.error);
-const login = (id: string, password: string) =>
-  post('/auth/login', LoginRequestSchema, { id, password }, LoginResponseSchema).then((r) => r.error);
+const loginFull = (id: string, password: string) => post('/auth/login', LoginRequestSchema, { id, password }, LoginResponseSchema);
+const login = (id: string, password: string) => loginFull(id, password).then((r) => r.error);
 
 /** 테스트마다 겹치지 않는 아이디 (20자 이내) */
 const newId = () => `u_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
@@ -131,5 +132,49 @@ describe('POST /auth/login', () => {
     const id = `Ab_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
     await register(id, 'password123');
     assert.equal(await login(id.toLowerCase(), 'password123'), LoginError.INVALID_ID);
+  });
+});
+
+describe('액세스 토큰', () => {
+  before(async () => {
+    tokens.setTokenStore(tokens.mongoTokenStore());
+    await tokens.ensureSessionIndexes();
+  });
+  after(() => tokens.setTokenStore(tokens.memoryTokenStore()));
+
+  test('로그인 성공 시 토큰과 만료 시각, 실패 시 없음', async () => {
+    const id = newId();
+    await register(id, 'password123');
+    const before = Date.now();
+    const ok = await loginFull(id, 'password123');
+    assert.ok(ok.accessToken.length >= 40);
+    assert.ok(Number(ok.expiresAtMs) >= before + tokens.TOKEN_TTL_MS);
+    assert.equal(await tokens.verifyToken(ok.accessToken), id);
+
+    const bad = await loginFull(id, 'password124');
+    assert.equal(bad.accessToken, '');
+    assert.equal(bad.expiresAtMs, 0n);
+  });
+
+  test('다시 로그인하면 새 토큰만 유효하고, DB 에는 해시만 한 건', async () => {
+    const id = newId();
+    await register(id, 'password123');
+    const first = (await loginFull(id, 'password123')).accessToken;
+    const second = (await loginFull(id, 'password123')).accessToken;
+    assert.notEqual(first, second);
+    assert.equal(await tokens.verifyToken(first), undefined);
+    assert.equal(await tokens.verifyToken(second), id);
+
+    const docs = await tokens.sessionsCollection().find({ playerId: id }).toArray();
+    assert.equal(docs.length, 1);
+    assert.notEqual(docs[0]._id, second);
+    assert.ok(!JSON.stringify(docs).includes(second));
+  });
+
+  test('만료된 토큰과 형식이 틀린 토큰은 거부', async () => {
+    const { token, expiresAt } = await tokens.issueToken(newId());
+    assert.equal(await tokens.verifyToken(token, expiresAt), undefined);
+    assert.equal(await tokens.verifyToken(''), undefined);
+    assert.equal(await tokens.verifyToken('x'.repeat(200)), undefined);
   });
 });

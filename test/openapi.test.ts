@@ -44,15 +44,21 @@ describe('Swagger UI / OpenAPI', () => {
     assert.match(page.body, /swagger-ui/i);
   });
 
-  test('/rooms/start: protobuf 요청·응답, 403/409 포함', () => {
+  test('/rooms/start: 본문 없음, Bearer 인증, protobuf 응답, 401/403/409 포함', () => {
     const op = doc.paths['/rooms/start'].post;
-    assert.deepEqual(Object.keys(op.requestBody!.content), ['application/x-protobuf']);
-    assert.equal(op.requestBody!.content['application/x-protobuf'].schema.$ref, '#/components/schemas/n3.v1.PlayerRequest');
+    assert.equal(op.requestBody, undefined);
+    assert.deepEqual(op.security, [{ accessToken: [] }]);
     assert.equal(op.responses['200'].content!['application/x-protobuf'].schema.$ref, '#/components/schemas/n3.v1.Room');
-    for (const code of ['400', '403', '404', '409']) {
+    for (const code of ['401', '403', '404', '409']) {
       assert.equal(op.responses[code].content!['application/x-protobuf'].schema.$ref, '#/components/schemas/n3.v1.ErrorResponse');
     }
-    assert.match(op.description!, /0a 05 61 6c 69 63 65/); // PlayerRequest{player_id:"alice"} 바이너리
+  });
+
+  test('/rooms/join: 요청 예시에 아이디 없이 room_id 만, Bearer 헤더 포함', () => {
+    const op = doc.paths['/rooms/join'].post;
+    assert.equal(op.requestBody!.content['application/x-protobuf'].schema.$ref, '#/components/schemas/n3.v1.JoinRoomRequest');
+    assert.match(op.description!, /12 07 52 4f 4f 4d 5f 49 44/); // JoinRoomRequest{room_id:"ROOM_ID"} 바이너리
+    assert.match(op.description!, /authorization: Bearer <ACCESS_TOKEN>/);
   });
 
   test('Room 스키마가 .proto 필드(can_start 포함)를 그대로 보여 준다', () => {

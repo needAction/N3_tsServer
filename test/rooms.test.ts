@@ -9,7 +9,8 @@ import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape }
 process.env.INTERNAL_API_KEY ??= 'test-internal-key';
 
 const { buildServer } = await import('../src/http/server.js');
-const { PlayerRequestSchema, JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomState } = await import(
+const { asPlayer, tokenOf } = await import('./helpers/asPlayer.js');
+const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomState } = await import(
   '../src/generated/n3/v1/room_pb.js'
 );
 const { ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
@@ -32,8 +33,8 @@ async function post<T extends DescMessage>(url: string, schema: T, body: Message
 }
 
 async function ok(url: string, playerId: string, extra: Record<string, unknown> = {}) {
-  const schema = url === '/rooms/join' ? JoinRoomRequestSchema : url === '/rooms/ready' ? SetReadyRequestSchema : PlayerRequestSchema;
-  const res = await post(url, schema as DescMessage, { playerId, ...extra } as never);
+  const schema = url === '/rooms/join' ? JoinRoomRequestSchema : url === '/rooms/ready' ? SetReadyRequestSchema : undefined;
+  const res = await asPlayer(app, playerId, url, schema as DescMessage | undefined, extra as never);
   assert.equal(res.statusCode, 200, `${url} -> ${res.statusCode} ${errMsg(res.rawPayload)}`);
   return fromBinary(RoomSchema, res.rawPayload);
 }
@@ -46,7 +47,7 @@ function errMsg(buf: Buffer): string {
   }
 }
 
-const start = (playerId: string) => post('/rooms/start', PlayerRequestSchema, { playerId });
+const start = (playerId: string) => asPlayer(app, playerId, '/rooms/start');
 
 /** 전투 서버처럼 내부 API 로 참가자·맵 조회 */
 async function battleSetup(roomId: string) {
@@ -123,7 +124,7 @@ describe('2인 커스텀 룸 시작 규칙', () => {
   test('입장 유저 퇴장 직후: 버튼 비활성, 시작 요청 409', async () => {
     const { a, b, roomId } = await twoPlayers();
     await ok('/rooms/ready', b, { ready: true });
-    const res = await post('/rooms/leave', PlayerRequestSchema, { playerId: b });
+    const res = await asPlayer(app, b, '/rooms/leave');
     assert.equal(res.statusCode, 204);
     assert.equal((await ok('/rooms/mine', a)).canStart, false);
     await expectRejected(a, 409, roomId);
@@ -132,7 +133,7 @@ describe('2인 커스텀 룸 시작 규칙', () => {
   test('퇴장 후 재입장한 유저는 다시 미준비', async () => {
     const { a, b, roomId } = await twoPlayers();
     await ok('/rooms/ready', b, { ready: true });
-    await post('/rooms/leave', PlayerRequestSchema, { playerId: b });
+    await asPlayer(app, b, '/rooms/leave');
     const rejoined = await ok('/rooms/join', b, { roomId });
     assert.equal(rejoined.members.find((m) => m.playerId === b)?.ready, false);
     await expectRejected(a, 409, roomId);
@@ -147,7 +148,7 @@ describe('2인 커스텀 룸 시작 규칙', () => {
 
   test('방장은 준비 요청을 보내지 않는다: /rooms/ready 400', async () => {
     const { a } = await twoPlayers();
-    const res = await post('/rooms/ready', SetReadyRequestSchema, { playerId: a, ready: true });
+    const res = await asPlayer(app, a, '/rooms/ready', SetReadyRequestSchema, { ready: true });
     assert.equal(res.statusCode, 400);
   });
 
@@ -199,5 +200,39 @@ describe('2인 커스텀 룸 시작 규칙', () => {
   test('방에 없는 플레이어의 시작 요청: 404', async () => {
     const res = await start(`nobody-${randomUUID()}`);
     assert.equal(res.statusCode, 404);
+  });
+});
+
+describe('방 API 인증', () => {
+  const noBody = (url: string, headers: Record<string, string> = {}) => app.inject({ method: url === '/rooms' ? 'GET' : 'POST', url, headers });
+
+  test('토큰이 없거나 틀리면 401', async () => {
+    for (const url of ['/rooms', '/rooms/create', '/rooms/start', '/rooms/mine', '/rooms/leave', '/invites/list']) {
+      assert.equal((await noBody(url)).statusCode, 401, url);
+      assert.equal((await noBody(url, { authorization: 'Bearer wrong-token' })).statusCode, 401, url);
+      assert.equal((await noBody(url, { authorization: 'Basic abc' })).statusCode, 401, url);
+    }
+  });
+
+  test('본문에 남의 아이디(예전 player_id 필드)를 넣어도 토큰 주인으로 처리', async () => {
+    const a = `host-${randomUUID()}`;
+    const b = `guest-${randomUUID()}`;
+    const victim = `victim-${randomUUID()}`;
+    const created = await ok('/rooms/create', a);
+    // 예전 JoinRoomRequest{player_id(1): victim, room_id(2)} 바이너리
+    const legacy = Buffer.concat([
+      Buffer.from([0x0a, Buffer.byteLength(victim)]),
+      Buffer.from(victim),
+      Buffer.from(toBinary(JoinRoomRequestSchema, create(JoinRoomRequestSchema, { roomId: created.roomId }))),
+    ]);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/rooms/join',
+      headers: { 'content-type': 'application/x-protobuf', authorization: `Bearer ${await tokenOf(b)}` },
+      payload: legacy,
+    });
+    assert.equal(res.statusCode, 200);
+    const ids = fromBinary(RoomSchema, res.rawPayload).members.map((m) => m.playerId);
+    assert.deepEqual(ids, [a, b]);
   });
 });

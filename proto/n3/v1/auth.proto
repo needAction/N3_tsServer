@@ -6,7 +6,8 @@ option csharp_namespace = "N3.Protocol.V1";
 
 // 클라이언트 <-> 메인 서버: 회원가입, 로그인.
 // 결과는 HTTP 200 + 응답의 error 로 알린다 (0 = 성공). 요청 본문이 protobuf 가 아닐 때만 HTTP 오류.
-// 토큰(로그인 후 신원 확인)은 아직 없다. 방 API 와 전투 서버 입장은 여전히 player_id 를 그대로 믿는다.
+// 로그인에 성공하면 액세스 토큰을 준다. 방 API 는 헤더 Authorization: Bearer <access_token> 으로 신원을 확인한다.
+// 토큰은 로그인할 때마다 새로 발급하며, 새로 발급하면 그 아이디의 이전 토큰은 무효가 된다. 클라이언트는 저장하지 않는다.
 
 // POST /auth/register 요청
 message RegisterRequest {
@@ -41,4 +42,6 @@ enum LoginError {
 // POST /auth/login 응답
 message LoginResponse {
   LoginError error = 1;
+  string access_token = 2; // 성공했을 때만. 그대로 Bearer 헤더에 넣는다
+  int64 expires_at_ms = 3; // 토큰 만료 시각 (Unix ms). 성공했을 때만
 }
