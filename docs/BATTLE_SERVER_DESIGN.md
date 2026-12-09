@@ -205,7 +205,7 @@ GRAFTWAKE/Content/n3.v1.NetworkProfile/
 
 | 변수 | 필수 | 예 (local compose) | 설명 |
 | --- | --- | --- | --- |
-| `MAIN_SERVER_URL` | 예 | `http://server:3000` | 내부 API를 부를 메인 서버 주소 |
+| `MAIN_SERVER_URL` | 예 | `http://server:3001` | 메인 서버 **내부 API 포트** 주소 (공개 포트 3000에는 `/internal`이 없음) |
 | `INTERNAL_API_KEY` | 예 | compose의 개발용 기본값 | `x-internal-key` 헤더 값. 비어 있으면 시작하지 않음 |
 | `BATTLE_TICKET_PUBLIC_KEYS` | 예 | `.env` (`npm run keys:battle-ticket`) | 입장권 확인 공개키 `<key_id>:<base64>[,...]`. 비어 있거나 형식이 틀리면 시작하지 않음 |
 | `BATTLE_PORT` | 아니오 | `7777` | KCP(UDP) 포트 |
@@ -400,7 +400,7 @@ flowchart LR
     C --> BT[n3-battle :7777/udp]
     CL[에디터 플레이 또는<br/>클라이언트 local 빌드] -->|localhost:3000| S
     CL -->|127.0.0.1:7777| BT
-    BT -->|http://server:3000<br/>x-internal-key| S
+    BT -->|http://server:3001 내부 포트<br/>x-internal-key| S
 ```
 
 | 방법 | 내용 |
@@ -412,7 +412,7 @@ flowchart LR
 
 - `battle` 서비스는 N3_Server `docker-compose.yml`에 **profile `battle`** 로 들어 있습니다. Unity 서버 빌드가 없는 사람(서버 개발자 등)이 평소처럼 `docker compose up`을 해도 영향이 없습니다.
 - 이미지: `GRAFTWAKE/Docker/BattleServer/Dockerfile`, 빌드 컨텍스트는 `GRAFTWAKE/Builds/Server`. Burst 디버그 정보 폴더(`*_BurstDebugInformation_DoNotShip`)는 `Dockerfile.dockerignore`로 이미지에서 뺍니다.
-- `INTERNAL_API_KEY`는 `server`와 같은 표현(`${INTERNAL_API_KEY:-dev-internal-key}`)을 써서 두 서비스의 값이 항상 같습니다.
+- `INTERNAL_API_KEY`는 `server`와 같은 표현을 써서 두 서비스의 값이 항상 같습니다. 기본값이 없어 `.env`에 꼭 넣어야 합니다.
 - 클라이언트의 `local` 접속 설정(`localhost:3000`, `127.0.0.1:7777`)이 이 구성과 맞습니다. Docker 없이 `npm run dev`로 메인 서버만 띄워도 주소는 같습니다.
 - 전투 서버 시작 코드(5장 연결 흐름)는 아직 없으므로, 지금 컨테이너는 빈 씬으로 실행만 됩니다.
 
@@ -432,7 +432,7 @@ flowchart LR
 - `team.json`의 주소는 개발자 PC의 사내망 IP(2026-12-07 기준 192.168.1.34)입니다. IP는 공유기(DHCP)가 바꿀 수 있습니다. 바뀌면 `team.json`을 고쳐 다시 빌드합니다. 공유기에서 이 PC의 IP를 고정하면 편합니다.
 - 같은 사내망(공유기)에 있어야 합니다. 밖에서 접속하려면 포트 포워딩이나 VPN(Tailscale 등)이 필요하며 별도로 정합니다.
 - Windows 방화벽이 TCP 3000, UDP 7777 수신을 막으면 접속되지 않습니다. 현재는 Docker Desktop Backend 수신 허용 규칙(공용 네트워크)이 있습니다.
-- 메인 서버 3000번이 사내망에 열리므로 `/internal` API도 사내망에서 호출할 수 있습니다. 개발용 기본 키(`dev-internal-key`) 대신 N3_Server `.env`에 `INTERNAL_API_KEY`를 임의 값으로 넣는 것을 권장합니다 (`.env`는 커밋하지 않음).
+- 메인 서버 3000번(공개 API)만 사내망에 열립니다. 내부 API(3001)는 Docker 네트워크 안에서만 열려 사내망에서 호출할 수 없습니다. MongoDB(27018)도 이 PC에서만 접속됩니다.
 
 ### 7.3 cloud
 

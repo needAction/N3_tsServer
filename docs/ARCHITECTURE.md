@@ -326,7 +326,7 @@ flowchart LR
     ED -- "localhost:3000<br/>127.0.0.1:7777" --> DOCKER
     TEAM -- "사내망 192.168.1.34<br/>:3000 · :7777" --> DOCKER
     PLAYER -. "https · 미정" .-> CLOUD
-    B1 -- "http://server:3000" --> S1
+    B1 -- "http://server:3001 (내부 포트)" --> S1
     S1 --> M1
 ```
 

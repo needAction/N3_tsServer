@@ -101,7 +101,7 @@ docker compose down -v           # 중지 + MongoDB 데이터 삭제
 | 컨테이너 | 호스트 포트 | 설명 |
 | --- | --- | --- |
 | `n3-server` | `3000` | 접속·매칭 서버 |
-| `n3-mongo` | `27018` | MongoDB (로컬 MongoDB의 27017과 겹치지 않게 27018 사용) |
+| `n3-mongo` | `127.0.0.1:27018` | MongoDB (이 PC에서만. 로컬 MongoDB의 27017과 겹치지 않게 27018 사용) |
 
 MongoDB Compass로 볼 때는 `mongodb://localhost:27018`로 접속합니다.
 
@@ -203,7 +203,10 @@ docker compose -f docker-compose.battle.prod.yml --env-file .env.battle up -d
 | `MONGO_DB` | 전체 | `n3` | 데이터베이스 이름 |
 | `DOCS_ENABLED` | 전체 | 로컬 켜짐 / 로컬 Docker 켜짐 / 클라우드 꺼짐 | `/docs` API 문서(Swagger UI) 노출. 비워 두면 `NODE_ENV=production`일 때만 꺼짐 |
 | `CONTENT_DIR` | 전체 | 저장소 `content/` (Docker 이미지는 `/app/content`) | 기획 콘텐츠 JSON 폴더. 보통 비워 둠 ([content/README.md](../content/README.md)) |
-| `INTERNAL_API_KEY` | 전체 | 로컬 `dev-internal-key` / 클라우드 없음 (필수) | 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API가 모두 거부됨 |
+| `INTERNAL_API_KEY` | 전체 | 없음 (Docker 필수) | 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API가 모두 거부됨 |
+| `INTERNAL_PORT` | 전체 | `3001` | 내부 API 포트. 공개 포트(`PORT`)와 따로 열림 |
+| `INTERNAL_HOST` | 전체 | `127.0.0.1` (Docker는 compose가 `0.0.0.0`, 포트는 publish 안 함) | 내부 API를 열 주소 |
+| `INTERNAL_BIND` | 클라우드 | `127.0.0.1` | 메인 서버 VM에서 내부 API를 열 호스트 주소. 전투 서버가 다른 VM일 때만 사설 IP로 |
 | `BATTLE_TICKET_SIGNING_KEY` | 전체 | 없음 (필수) | 전투 입장권 서명 비밀키 `<key_id>:<base64>`. `npm run keys:battle-ticket`으로 만듦. 메인 서버에만 둠 |
 | `BATTLE_TICKET_PUBLIC_KEYS` | 전투 서버 | 없음 (필수) | 위 비밀키의 공개키. compose가 전투 서버에 넘김. 비밀 아님 |
 | `SERVER_IMAGE` | 클라우드 | 없음 (필수) | 실행할 서버 이미지 주소 |

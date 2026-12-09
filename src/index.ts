@@ -2,7 +2,7 @@ import { parseSigningKey } from './battle/tickets.js';
 import { config } from './config/index.js';
 import { loadContent, setContent } from './content/store.js';
 import { connectMongo, closeMongo } from './db/mongo.js';
-import { buildServer } from './http/server.js';
+import { buildInternalServer, buildServer } from './http/server.js';
 import { setStartedRoomStore } from './matchmaking/rooms.js';
 import { ensureSessionIndexes, mongoTokenStore, setTokenStore } from './session/tokens.js';
 import { ensureStartedRoomIndexes, mongoStartedRoomStore, restoreStartedRooms } from './matchmaking/startedRooms.js';
@@ -29,6 +29,9 @@ async function main() {
 
   const app = buildServer();
   await app.listen({ host: '0.0.0.0', port: config.port });
+  // 내부 API 는 별도 포트. 공개 포트에는 /internal/* 가 없다
+  const internal = buildInternalServer();
+  await internal.listen({ host: config.internalHost, port: config.internalPort });
   app.log.info(`restored ${restored} started room(s)`);
 
   // 종료는 한 번만 진행한다 (Ctrl+C 연타, docker stop 뒤 추가 신호 등).
@@ -43,7 +46,7 @@ async function main() {
     let exitCode = 0;
     // HTTP 서버를 닫은 뒤 MongoDB 를 닫는다. 앞 단계가 실패해도 MongoDB 는 닫는다.
     try {
-      await app.close();
+      await Promise.all([app.close(), internal.close()]);
     } catch (err) {
       app.log.error({ err }, 'failed to close HTTP server');
       exitCode = 1;

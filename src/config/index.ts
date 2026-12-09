@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url';
 
 export const config = {
   port: Number(process.env.PORT ?? 3000),
+  // 내부 API(전투 서버 전용) 포트와 주소. 기본은 이 PC 에서만 접속 가능. Docker 에서는 0.0.0.0 (포트는 publish 하지 않음)
+  internalPort: Number(process.env.INTERNAL_PORT ?? 3001),
+  internalHost: process.env.INTERNAL_HOST ?? '127.0.0.1',
   mongoUri: process.env.MONGO_URI ?? 'mongodb://localhost:27017',
   mongoDb: process.env.MONGO_DB ?? 'n3',
   // 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API는 모든 요청을 거부한다.

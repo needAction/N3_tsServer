@@ -11,7 +11,7 @@ process.env.INTERNAL_API_KEY ??= 'test-internal-key';
 const testKey = generateKeyPairSync('ed25519');
 process.env.BATTLE_TICKET_SIGNING_KEY = `test:${Buffer.from(testKey.privateKey.export({ format: 'jwk' }).d!, 'base64url').toString('base64')}`;
 
-const { buildServer } = await import('../src/http/server.js');
+const { buildInternalServer, buildServer } = await import('../src/http/server.js');
 const { asPlayer, tokenOf } = await import('./helpers/asPlayer.js');
 const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomState } = await import(
   '../src/generated/n3/v1/room_pb.js'
@@ -24,8 +24,10 @@ const { parseSigningKey, TICKET_AUDIENCE, TICKET_TTL_MS } = await import('../src
 
 const app = buildServer();
 app.log.level = 'silent';
-before(() => app.ready());
-after(() => app.close());
+const internalApp = buildInternalServer();
+internalApp.log.level = 'silent';
+before(() => Promise.all([app.ready(), internalApp.ready()]));
+after(() => Promise.all([app.close(), internalApp.close()]));
 
 async function post<T extends DescMessage>(url: string, schema: T, body: MessageInitShape<T>) {
   const res = await app.inject({
@@ -56,7 +58,7 @@ const start = (playerId: string) => asPlayer(app, playerId, '/rooms/start');
 
 /** 전투 서버처럼 내부 API 로 참가자·맵 조회 */
 async function battleSetup(roomId: string) {
-  const res = await app.inject({
+  const res = await internalApp.inject({
     method: 'POST',
     url: '/internal/battles/setup',
     headers: { 'content-type': 'application/x-protobuf', 'x-internal-key': process.env.INTERNAL_API_KEY! },
@@ -290,5 +292,25 @@ describe('전투 입장권 (/rooms/battle-ticket)', () => {
       assert.throws(() => parseSigningKey(bad), /BATTLE_TICKET_SIGNING_KEY/, bad);
     }
     assert.equal(parseSigningKey('k1:' + Buffer.alloc(32, 1).toString('base64')).keyId, 'k1');
+  });
+});
+
+describe('내부 API 분리', () => {
+  test('공개 서버에는 /internal/* 가 없다 (올바른 키여도 404)', async () => {
+    for (const url of ['/internal/battles/setup', '/internal/battles/result']) {
+      const res = await app.inject({
+        method: 'POST',
+        url,
+        headers: { 'content-type': 'application/x-protobuf', 'x-internal-key': process.env.INTERNAL_API_KEY! },
+        payload: Buffer.alloc(0),
+      });
+      assert.equal(res.statusCode, 404, url);
+    }
+  });
+
+  test('내부 서버에는 방·로그인 API 가 없다', async () => {
+    for (const url of ['/rooms/create', '/auth/login', '/rooms/battle-ticket']) {
+      assert.equal((await internalApp.inject({ method: 'POST', url })).statusCode, 404, url);
+    }
   });
 });

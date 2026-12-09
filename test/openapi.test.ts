@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 
 process.env.INTERNAL_API_KEY ??= 'test-internal-key';
 
-const { buildServer } = await import('../src/http/server.js');
+const { buildInternalServer, buildServer } = await import('../src/http/server.js');
 const { DOCUMENTED_ROUTES } = await import('../src/http/openapi.js');
 
 type Op = {
@@ -22,18 +22,24 @@ const app = buildServer({ docs: true });
 app.log.level = 'silent';
 // 플러그인은 ready() 때 로드되므로 여기서 건 훅이 모든 라우트 등록을 본다
 const registered: string[] = [];
-app.addHook('onRoute', (r) => {
+const internalApp = buildInternalServer();
+internalApp.log.level = 'silent';
+const collect = (r: { method: string | string[]; url: string }) => {
   for (const m of [r.method].flat()) if (m !== 'HEAD' && !r.url.startsWith('/docs')) registered.push(`${m} ${r.url}`);
-});
+};
+app.addHook('onRoute', collect);
+// 내부 서버의 /health 는 공개 서버와 같은 경로라 한 번만 센다
+internalApp.addHook('onRoute', (r) => { if (r.url.startsWith('/internal')) collect(r); });
 let doc: Doc;
 
 before(async () => {
   await app.ready();
+  await internalApp.ready();
   const res = await app.inject({ method: 'GET', url: '/docs/json' });
   assert.equal(res.statusCode, 200);
   doc = res.json();
 });
-after(() => app.close());
+after(() => Promise.all([app.close(), internalApp.close()]));
 
 describe('Swagger UI / OpenAPI', () => {
   test('/docs 에서 Swagger UI 가 열린다', async () => {

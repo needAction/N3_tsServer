@@ -9,7 +9,7 @@ process.env.INTERNAL_API_KEY ??= 'test-internal-key';
 
 const { config } = await import('../src/config/index.js');
 const { loadContent, setContent } = await import('../src/content/store.js');
-const { buildServer } = await import('../src/http/server.js');
+const { buildInternalServer, buildServer } = await import('../src/http/server.js');
 const { asPlayer } = await import('./helpers/asPlayer.js');
 const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema } = await import('../src/generated/n3/v1/room_pb.js');
 const { BattleSetupRequestSchema, BattleSetupSchema } = await import('../src/generated/n3/v1/internal_pb.js');
@@ -17,18 +17,22 @@ const { MapDefinitionSchema } = await import('../src/generated/n3/v1/map_pb.js')
 
 const app = buildServer();
 app.log.level = 'silent';
+const internalApp = buildInternalServer();
+internalApp.log.level = 'silent';
 const contentSet = await loadContent(config.contentDir);
 before(async () => {
   setContent(contentSet);
   await app.ready();
+  await internalApp.ready();
 });
 after(async () => {
   setContent(undefined);
   await app.close();
+  await internalApp.close();
 });
 
 async function post<T extends DescMessage>(url: string, schema: T, body: MessageInitShape<T>, headers: Record<string, string> = {}) {
-  const res = await app.inject({
+  const res = await internalApp.inject({
     method: 'POST',
     url,
     headers: { 'content-type': 'application/x-protobuf', ...headers },

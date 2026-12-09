@@ -329,7 +329,7 @@ function requestExample(op: Operation, schema: DescMessage, example: Json): stri
     '```sh',
     `echo '${textFormat(schema, example)}' \\`,
     `  | npx protoc -I proto --encode=${schema.typeName} ${file} \\`,
-    `  | curl -sS --data-binary @- -H 'content-type: ${PROTOBUF_CONTENT_TYPE}'${header} http://localhost:3000${op.path}${decode}`,
+    `  | curl -sS --data-binary @- -H 'content-type: ${PROTOBUF_CONTENT_TYPE}'${header} http://localhost:${op.tag === 'internal' ? 3001 : 3000}${op.path}${decode}`,
     '```',
   ].join('\n');
 }
@@ -366,6 +366,8 @@ POST 는 각 API 설명의 바이너리 예시를 쓰세요. \`npx protoc\` 는 
 
 ### 내부 API
 \`/internal/*\` 는 전투 동기화 서버 전용이며 \`${INTERNAL_KEY_HEADER}\` 헤더가 필요합니다 (서버의 \`INTERNAL_API_KEY\` 와 같은 값).
+내부 API 는 **공개 포트(3000)가 아닌 내부 포트(\`INTERNAL_PORT\`, 기본 3001)** 에서만 열립니다. 공개 포트로 부르면 404 입니다.
+Docker 에서는 내부 포트를 외부에 열지 않고 같은 네트워크의 전투 서버만 부릅니다.
 `.trim();
 
 export function buildOpenApiDocument(): StaticDocumentSpec['document'] {
@@ -418,7 +420,7 @@ export function buildOpenApiDocument(): StaticDocumentSpec['document'] {
       { name: 'auth', description: '회원가입, 로그인' },
       { name: 'rooms', description: '커스텀 룸 (2인). Bearer 토큰 필요' },
       { name: 'invites', description: '초대 매칭. Bearer 토큰 필요' },
-      { name: 'internal', description: `전투 동기화 서버 전용. \`${INTERNAL_KEY_HEADER}\` 헤더 필요` },
+      { name: 'internal', description: `전투 동기화 서버 전용. 내부 포트(기본 3001)에서만 열림. \`${INTERNAL_KEY_HEADER}\` 헤더 필요` },
     ],
     paths,
     components: {

@@ -30,7 +30,7 @@ compose 파일을 둘로 나눠 두었습니다. 같은 파일로 두 가지 배
 flowchart LR
     subgraph A["형태 A: VM 한 대 (지금 규모)"]
         S1[n3-server] --> M1[(n3-mongo)]
-        B1[n3-battle] -- "http://server:3000<br/>Docker 내부망" --> S1
+        B1[n3-battle] -- "http://server:3001<br/>Docker 내부망" --> S1
     end
     subgraph B["형태 B: 전투 서버만 다른 VM"]
         subgraph VM1["메인 서버 VM"]
@@ -44,10 +44,10 @@ flowchart LR
 ```
 
 - **형태 A**: 두 compose 파일을 함께 실행합니다. 전투 서버는 Docker 내부망으로 메인 서버를 부릅니다 (`MAIN_SERVER_URL` 비워 둠).
-- **형태 B**: 전투 서버 VM에서 `docker-compose.battle.prod.yml`만 실행하고, `MAIN_SERVER_URL`에 메인 서버 주소를 넣습니다.
-  - 전투 서버가 메인 서버의 `/internal/*`를 네트워크 너머로 부르게 됩니다. 두 VM을 **같은 사설망(VPC)**에 두고 사설 주소로 부르는 것을 권장합니다.
-  - 공용망을 거친다면 `https`를 씁니다. `/internal/*`는 `x-internal-key`로만 보호되므로, 키가 평문으로 오가면 안 됩니다.
-  - 지금은 `/internal/*`가 클라이언트용 API와 같은 포트(3000)에 있습니다. 형태 B로 갈 때 내부 API만 사설망에서 받도록 분리할지 정합니다 ([5장](#5-후속-작업)).
+- **형태 B**: 전투 서버 VM에서 `docker-compose.battle.prod.yml`만 실행하고, `MAIN_SERVER_URL`에 메인 서버 **내부 포트** 주소(`http://<메인 서버 VM 사설 IP>:3001`)를 넣습니다.
+  - 내부 API(`/internal/*`)는 공개 포트(3000)와 분리된 내부 포트(3001)에만 있습니다. 메인 서버 VM은 기본으로 3001을 127.0.0.1에만 엽니다.
+  - 형태 B에서는 메인 서버 VM의 `INTERNAL_BIND`를 그 VM의 사설 IP로 바꾸고, 두 VM을 **같은 사설망(VPC)**에 둡니다. 클라우드 방화벽에서 3001은 전투 서버 VM에서만 허용합니다. 3001을 공용 IP에 열지 않습니다.
+  - 공용망을 거쳐야 한다면 https(또는 VPN)를 씁니다. `/internal/*`는 `x-internal-key`로 보호되므로 키가 평문으로 오가면 안 됩니다.
 - 전투 서버는 메인 서버에 `depends_on`하지 않습니다. 전투 서버만 올리거나 바꿔도 메인 서버를 건드리지 않습니다.
 - 서버 수를 늘리는 것(전투 서버 여러 대, 메인 서버 여러 대)은 이 문서 범위 밖입니다. 지금은 메인 서버 1대, 전투 서버 1대입니다.
 
@@ -172,6 +172,6 @@ MongoDB는 스키마가 없으므로, 코드가 예전 문서와 새 문서를 �
 | 전투 서버 드레인: 종료 신호를 받으면 새 방을 받지 않고 진행 중인 전투가 끝난 뒤 종료 | 전투 서버를 바꿔도 전투가 끊기지 않음 (3.2) | `BattleServer.cs`, compose `stop_grace_period` |
 | 진행 중인 방 수 확인 방법 (로그 외에 상태 확인 경로) | 배포 전 확인을 자동화 | 전투 서버 |
 | 클라이언트 버전 확인: 로그인·입장 때 빌드 버전을 보내고 맞지 않으면 업데이트 안내 | 예전 클라이언트 접속 차단 (3.5) | `auth.proto`, `battle.proto`, `BuildInfo` |
-| 내부 API 분리: `/internal/*`를 사설망 전용 포트로 | 형태 B에서 내부 API 노출 축소 (2장) | `http/server.ts` |
+| ~~내부 API 분리: `/internal/*`를 사설망 전용 포트로~~ 2026-12-09 완료 (내부 포트 3001) | 형태 B에서 내부 API 노출 축소 (2장) | `http/server.ts` |
 | MongoDB 정기 백업 자동화 | DB 장애 대비 (3.3) | VM cron 또는 관리형 DB |
 | CI → VM 자동 반영 (SSH) | 수동 `pull`·`up` 제거 | 클라우드 확정 후 |

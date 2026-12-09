@@ -9,7 +9,7 @@ process.env.MONGO_DB = `n3_test_${randomUUID().replaceAll('-', '')}`;
 process.env.INTERNAL_API_KEY = 'test-internal-key';
 
 const { connectMongo, closeMongo, getDb } = await import('../src/db/mongo.js');
-const { buildServer } = await import('../src/http/server.js');
+const { buildInternalServer, buildServer } = await import('../src/http/server.js');
 const rooms = await import('../src/matchmaking/rooms.js');
 const { mongoStartedRoomStore, ensureStartedRoomIndexes, restoreStartedRooms, startedRoomsCollection } = await import(
   '../src/matchmaking/startedRooms.js'
@@ -22,12 +22,15 @@ const { BattleSetupRequestSchema, BattleSetupSchema, BattleResultSchema } = awai
 
 const app = buildServer({ docs: false });
 app.log.level = 'silent';
+const internalApp = buildInternalServer();
+internalApp.log.level = 'silent';
 
 before(async () => {
   await connectMongo();
   rooms.setStartedRoomStore(mongoStartedRoomStore());
   await ensureStartedRoomIndexes();
   await app.ready();
+  await internalApp.ready();
 });
 
 afterEach(() => rooms.resetForTests());
@@ -36,11 +39,12 @@ after(async () => {
   rooms.setStartedRoomStore(undefined);
   await getDb().dropDatabase();
   await app.close();
+  await internalApp.close();
   await closeMongo();
 });
 
 async function call<Req extends DescMessage>(url: string, schema: Req, body: MessageInitShape<Req>, internal = false) {
-  return app.inject({
+  return (internal ? internalApp : app).inject({
     method: 'POST',
     url,
     headers: { 'content-type': 'application/x-protobuf', ...(internal && { 'x-internal-key': 'test-internal-key' }) },

@@ -11,14 +11,14 @@ process.env.INTERNAL_API_KEY = 'test-internal-key';
 
 // 환경 변수를 먼저 정한 뒤 config 를 읽도록 동적 import
 const { connectMongo, closeMongo, getDb } = await import('../src/db/mongo.js');
-const { buildServer } = await import('../src/http/server.js');
+const { buildInternalServer } = await import('../src/http/server.js');
 const { BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const { ErrorCode, ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
 const rooms = await import('../src/matchmaking/rooms.js');
 const { saveBattleResult, battleResultsCollection } = await import('../src/matchmaking/battleResults.js');
 type BattleResultDoc = import('../src/matchmaking/battleResults.js').BattleResultDoc;
 
-const app = buildServer();
+const app = buildInternalServer(); // 결과 보고는 내부 API
 app.log.level = 'silent';
 
 before(async () => {

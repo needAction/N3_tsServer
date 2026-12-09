@@ -15,7 +15,8 @@ export interface ServerOptions {
   docs?: boolean;
 }
 
-export function buildServer({ docs = config.docsEnabled }: ServerOptions = {}): FastifyInstance {
+/** 두 서버가 함께 쓰는 기본 설정: protobuf 본문, 오류 응답 */
+function baseApp(): FastifyInstance {
   const app = Fastify({ logger: true });
 
   registerProtobufParser(app);
@@ -37,6 +38,12 @@ export function buildServer({ docs = config.docsEnabled }: ServerOptions = {}): 
   app.setNotFoundHandler((_req, reply) =>
     sendProto(reply, ErrorResponseSchema, { code: ErrorCode.NOT_FOUND, message: 'not found' }, 404),
   );
+  return app;
+}
+
+/** 클라이언트용 공개 API (PORT). 내부 API 는 여기 없다: 공개 포트로 /internal/* 를 부르면 404 */
+export function buildServer({ docs = config.docsEnabled }: ServerOptions = {}): FastifyInstance {
+  const app = baseApp();
 
   if (docs) {
     // 라우트 스키마로 문서를 만들지 않는다: 본문이 protobuf 바이너리라 JSON Schema 검증을 붙이면 기존 계약이 깨진다.
@@ -51,7 +58,17 @@ export function buildServer({ docs = config.docsEnabled }: ServerOptions = {}): 
   app.register(healthRoutes);
   app.register(authRoutes, { prefix: '/auth' });
   app.register(roomRoutes);
-  app.register(internalRoutes, { prefix: '/internal' });
 
+  return app;
+}
+
+/**
+ * 전투 서버 전용 내부 API (INTERNAL_PORT). 공개 포트와 따로 열어 외부에 노출하지 않는다.
+ * Docker 에서는 포트를 publish 하지 않고 같은 네트워크의 전투 서버만 부른다 (docs/DEPLOYMENT.md).
+ */
+export function buildInternalServer(): FastifyInstance {
+  const app = baseApp();
+  app.register(healthRoutes);
+  app.register(internalRoutes, { prefix: '/internal' });
   return app;
 }

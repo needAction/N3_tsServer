@@ -3,7 +3,7 @@
 #   다른 VM에 따로:  docker compose -f docker-compose.battle.prod.yml --env-file .env.battle up -d
 #                    (.env.battle 에 MAIN_SERVER_URL 을 메인 서버 주소로)
 #   같은 VM에 함께:  docker compose -f docker-compose.prod.yml -f docker-compose.battle.prod.yml --env-file .env.production up -d
-#                    (MAIN_SERVER_URL 을 비워 두면 같은 Docker 네트워크의 http://server:3000)
+#                    (MAIN_SERVER_URL 을 비워 두면 같은 Docker 네트워크의 http://server:3001, 메인 서버 내부 API 포트)
 # 메인 서버에 의존(depends_on)하지 않는다: 전투 서버만 올리거나 교체해도 메인 서버를 건드리지 않게 하기 위함.
 # 메인 서버 호출은 플레이어가 입장할 때부터이고, 실패하면 전투 서버가 다시 시도한다.
 services:
@@ -13,7 +13,7 @@ services:
     ports:
       - "7777:7777/udp"   # 클라이언트 cloud 접속 설정(cloud.json)의 battleServerPort와 같아야 함
     environment:
-      MAIN_SERVER_URL: ${MAIN_SERVER_URL:-http://server:3000}
+      MAIN_SERVER_URL: ${MAIN_SERVER_URL:-http://server:3001}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}   # 메인 서버와 같은 값
       BATTLE_TICKET_PUBLIC_KEYS: ${BATTLE_TICKET_PUBLIC_KEYS:?}   # 입장권 확인 공개키 (비밀키는 넣지 않음)
       BATTLE_PORT: 7777

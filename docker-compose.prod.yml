@@ -8,9 +8,14 @@ services:
     container_name: n3-server
     ports:
       - "${PORT:-3000}:3000"
+      # 내부 API. 기본은 VM 자신(127.0.0.1)에만 열림. 같은 VM 의 전투 서버는 Docker 네트워크(http://server:3001)로 부른다.
+      # 전투 서버를 다른 VM 에 둘 때만 INTERNAL_BIND 를 이 VM 의 사설망 주소로 바꾼다 (공용 IP 금지, docs/DEPLOYMENT.md)
+      - "${INTERNAL_BIND:-127.0.0.1}:3001:3001"
     environment:
       NODE_ENV: production
       PORT: 3000
+      INTERNAL_PORT: 3001
+      INTERNAL_HOST: 0.0.0.0
       MONGO_URI: mongodb://${MONGO_USER:?}:${MONGO_PASSWORD:?}@mongo:27017/?authSource=admin
       MONGO_DB: ${MONGO_DB:-n3}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}
