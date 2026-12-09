@@ -13,7 +13,7 @@ process.env.BATTLE_TICKET_SIGNING_KEY = `test:${Buffer.from(testKey.privateKey.e
 
 const { buildInternalServer, buildServer } = await import('../src/http/server.js');
 const { asPlayer, tokenOf } = await import('./helpers/asPlayer.js');
-const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomState } = await import(
+const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomListSchema, RoomState } = await import(
   '../src/generated/n3/v1/room_pb.js'
 );
 const { ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
@@ -312,5 +312,27 @@ describe('내부 API 분리', () => {
     for (const url of ['/rooms/create', '/auth/login', '/rooms/battle-ticket']) {
       assert.equal((await internalApp.inject({ method: 'POST', url })).statusCode, 404, url);
     }
+  });
+});
+
+describe('2인 전용: 두 사람 외에는 들어올 수 없다', () => {
+  test('대기 중인 방이 2명이면 세 번째 입장 400, 목록에서도 빠짐', async () => {
+    const { roomId } = await twoPlayers();
+    const third = `third-${randomUUID()}`;
+    const res = await asPlayer(app, third, '/rooms/join', JoinRoomRequestSchema, { roomId });
+    assert.equal(res.statusCode, 400, errMsg(res.rawPayload));
+    const list = fromBinary(RoomListSchema, (await app.inject({ method: 'GET', url: '/rooms', headers: { authorization: `Bearer ${await tokenOf(third)}` } })).rawPayload);
+    assert.equal(list.rooms.some((r) => r.roomId === roomId), false);
+  });
+
+  test('시작된 방: 입장 404, 참가자가 아니면 입장권도 못 받음, 전투 서버 명단은 두 사람뿐', async () => {
+    const { a, b, roomId } = await twoPlayers();
+    await ok('/rooms/ready', b, { ready: true });
+    await ok('/rooms/start', a);
+    const third = `third-${randomUUID()}`;
+    assert.equal((await asPlayer(app, third, '/rooms/join', JoinRoomRequestSchema, { roomId })).statusCode, 404);
+    assert.equal((await asPlayer(app, third, '/rooms/battle-ticket')).statusCode, 404);
+    const { setup } = await battleSetup(roomId);
+    assert.deepEqual(setup!.playerIds, [a, b]);
   });
 });
