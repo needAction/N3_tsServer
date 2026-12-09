@@ -1044,8 +1044,173 @@
       "n3.v1.MapInfo": {
         "type": "object",
         "description": "protobuf message `n3.v1.MapInfo` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {},
+        "properties": {
+          "map_id": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "map_name": {
+            "type": "string",
+            "description": "field 2"
+          },
+          "wave_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 3"
+          },
+          "bgm": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.BgmSet"
+              }
+            ],
+            "description": "field 4"
+          },
+          "map_changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.MapChange"
+            },
+            "description": "field 5"
+          },
+          "waves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.Wave"
+            },
+            "description": "field 6"
+          }
+        },
         "x-protobuf-message": "n3.v1.MapInfo"
+      },
+      "n3.v1.BgmSet": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.BgmSet` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.BgmTrack"
+            },
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.BgmSet"
+      },
+      "n3.v1.BgmTrack": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.BgmTrack` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.BgmTrack"
+      },
+      "n3.v1.MapChange": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MapChange` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "wave_number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 1"
+          },
+          "timing": {
+            "type": "string",
+            "description": "field 2"
+          },
+          "action": {
+            "type": "string",
+            "description": "field 3"
+          },
+          "target_name": {
+            "type": "string",
+            "description": "field 4"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MapChange"
+      },
+      "n3.v1.Wave": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.Wave` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "wave_number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 1"
+          },
+          "monsters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.MonsterSpawn"
+            },
+            "description": "field 2"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.ItemSpawnGroup"
+            },
+            "description": "field 3"
+          }
+        },
+        "x-protobuf-message": "n3.v1.Wave"
+      },
+      "n3.v1.MonsterSpawn": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MonsterSpawn` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "monster_type": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "spawn_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 2"
+          },
+          "anchor_name": {
+            "type": "string",
+            "description": "field 3"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MonsterSpawn"
+      },
+      "n3.v1.ItemSpawnGroup": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.ItemSpawnGroup` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "item_type": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "spawns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.ItemSpawn"
+            },
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.ItemSpawnGroup"
+      },
+      "n3.v1.ItemSpawn": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.ItemSpawn` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "anchor_name": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "spawn_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 2"
+          }
+        },
+        "x-protobuf-message": "n3.v1.ItemSpawn"
       },
       "n3.v1.BattleResult": {
         "type": "object",

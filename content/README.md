@@ -29,4 +29,9 @@ content/
 
 ## 현재 상태
 
-스테이지·웨이브·몬스터 데이터 구조(`.proto`)는 기획 확정 후 정합니다. 그 전까지 이 폴더는 비어 있습니다.
+| 폴더 | 내용 |
+| --- | --- |
+| `n3.v1.MapDefinition/` | 맵(스테이지) 데이터. 구조는 `proto/n3/v1/map.proto`. 방이 시작되면 시드로 하나를 골라 내부 API로 전투 서버에 보냄 |
+
+- `GRAFTWAKE_Map_Test.json`은 내부 API 전달 확인용 **테스트 데이터**입니다. 기획 확정 데이터가 오면 교체합니다.
+- 전달 확인 테스트: `test/mapContent.test.ts` (방 시작 → `/internal/battles/setup` 응답의 맵이 원본과 같은지)

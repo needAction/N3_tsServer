@@ -4,9 +4,60 @@ package n3.v1;
 
 option csharp_namespace = "N3.Protocol.V1";
 
-// 방이 시작될 때 메인 서버가 시드로 생성한 맵.
-// 전달 경로는 하나: 메인 서버 -> 전투 동기화 서버(BattleSetup.map) -> 클라이언트(Mirror, 전투 서버가 필요한 만큼).
-// 아무도 시드로 다시 생성하지 않는다 (언어별 난수 구현 차이로 결과가 어긋날 수 있음).
+// 맵(스테이지) 데이터. 기획 원본은 content/n3.v1.MapDefinition/<이름>.json (Protobuf JSON 형식).
+// 전달 경로는 하나: 메인 서버(시작 시 콘텐츠 읽음, 방 시작 시 맵 선택) -> 전투 동기화 서버(BattleSetup.map) -> 클라이언트(BattleStart.map).
+// 필드 이름은 기획 JSON 키와 같다 (lowerCamelCase: map_id -> mapId).
+// 2026-12-09 기획 테스트 데이터(GRAFTWAKE_Map_Test.json) 기준. 기획 확정 시 문자열 값(timing, action, 종류)은 enum으로 바꿀 수 있다.
+
+// 콘텐츠 파일 하나의 최상위 구조 ({ "map": { ... } })
+message MapDefinition {
+  MapInfo map = 1;
+}
+
 message MapInfo {
-  // TODO: 맵 형식은 기획 확정 후 추가 (예: 맵 ID, 크기, 타일, 오브젝트 배치)
+  string map_id = 1; // 예: stage_01
+  string map_name = 2; // 표시 이름
+  uint32 wave_count = 3;
+  BgmSet bgm = 4;
+  repeated MapChange map_changes = 5; // 웨이브 진행에 따른 맵 변화
+  repeated Wave waves = 6;
+}
+
+// 동시에 재생하는 BGM 트랙 묶음 (Addressables 주소)
+message BgmSet {
+  repeated BgmTrack list = 1;
+}
+
+message BgmTrack {
+  string address = 1;
+}
+
+// 맵 변화: wave_number 웨이브의 timing 시점에 target_name 오브젝트에 action 적용
+message MapChange {
+  uint32 wave_number = 1;
+  string timing = 2; // 예: waveStart
+  string action = 3; // 예: enable, disable
+  string target_name = 4; // 씬 오브젝트 이름
+}
+
+message Wave {
+  uint32 wave_number = 1;
+  repeated MonsterSpawn monsters = 2;
+  repeated ItemSpawnGroup items = 3;
+}
+
+message MonsterSpawn {
+  string monster_type = 1; // 예: melee, ranged, laser
+  uint32 spawn_count = 2;
+  string anchor_name = 3; // 씬 앵커 오브젝트 이름
+}
+
+message ItemSpawnGroup {
+  string item_type = 1; // 예: health_pack
+  repeated ItemSpawn spawns = 2;
+}
+
+message ItemSpawn {
+  string anchor_name = 1;
+  uint32 spawn_count = 2;
 }

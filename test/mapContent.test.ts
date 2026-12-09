@@ -1,0 +1,68 @@
+// 기획 맵 콘텐츠(content/n3.v1.MapDefinition)가 방 시작 → 내부 API(/internal/battles/setup)로 전투 서버에 그대로 가는지 확인한다.
+// 저장소의 실제 content/ 폴더를 읽는다 (DB 불필요). 콘텐츠가 바뀌면 기대값도 같이 바꾼다.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+
+process.env.INTERNAL_API_KEY ??= 'test-internal-key';
+
+const { config } = await import('../src/config/index.js');
+const { loadContent, setContent } = await import('../src/content/store.js');
+const { buildServer } = await import('../src/http/server.js');
+const { PlayerRequestSchema, JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema } = await import('../src/generated/n3/v1/room_pb.js');
+const { BattleSetupRequestSchema, BattleSetupSchema } = await import('../src/generated/n3/v1/internal_pb.js');
+const { MapDefinitionSchema } = await import('../src/generated/n3/v1/map_pb.js');
+
+const app = buildServer();
+app.log.level = 'silent';
+const contentSet = await loadContent(config.contentDir);
+before(async () => {
+  setContent(contentSet);
+  await app.ready();
+});
+after(async () => {
+  setContent(undefined);
+  await app.close();
+});
+
+async function post<T extends DescMessage>(url: string, schema: T, body: MessageInitShape<T>, headers: Record<string, string> = {}) {
+  const res = await app.inject({
+    method: 'POST',
+    url,
+    headers: { 'content-type': 'application/x-protobuf', ...headers },
+    payload: Buffer.from(toBinary(schema, create(schema, body))),
+  });
+  assert.equal(res.statusCode, 200, `${url} -> ${res.statusCode}`);
+  return res.rawPayload;
+}
+
+test('방 시작 시 콘텐츠 맵이 내부 API로 전투 서버에 전달된다', async () => {
+  const maps = contentSet.list(MapDefinitionSchema);
+  assert.ok(maps.length > 0, 'content/n3.v1.MapDefinition 에 맵이 없습니다');
+
+  const host = `host-${randomUUID()}`;
+  const guest = `guest-${randomUUID()}`;
+  const room = fromBinary(RoomSchema, await post('/rooms/create', PlayerRequestSchema, { playerId: host }));
+  await post('/rooms/join', JoinRoomRequestSchema, { playerId: guest, roomId: room.roomId });
+  await post('/rooms/ready', SetReadyRequestSchema, { playerId: guest, ready: true });
+  await post('/rooms/start', PlayerRequestSchema, { playerId: host });
+
+  const setup = fromBinary(
+    BattleSetupSchema,
+    await post('/internal/battles/setup', BattleSetupRequestSchema, { roomId: room.roomId }, { 'x-internal-key': process.env.INTERNAL_API_KEY! }),
+  );
+  const map = setup.map!;
+  // 콘텐츠 맵 중 하나가 바뀌지 않고 그대로 와야 한다
+  const source = maps.find((entry) => entry.message.map?.mapId === map.mapId)?.message.map;
+  assert.ok(source, `알 수 없는 맵: ${map.mapId}`);
+  assert.equal(map.mapName, source.mapName);
+  assert.equal(map.waveCount, source.waveCount);
+  assert.equal(map.waves.length, source.waves.length);
+  assert.equal(map.mapChanges.length, source.mapChanges.length);
+  assert.equal(map.bgm?.list.length, source.bgm?.list.length);
+  assert.deepEqual(
+    map.waves.map((w) => w.monsters.map((m) => [m.monsterType, m.spawnCount, m.anchorName])),
+    source.waves.map((w) => w.monsters.map((m) => [m.monsterType, m.spawnCount, m.anchorName])),
+  );
+});

@@ -42,3 +42,30 @@ message BattleStart {
 message BattleEnd {
   repeated string winner_ids = 1;
 }
+
+// ── 실시간 이동 동기화 (서버 권한) ──
+// 클라이언트는 입력만 보내고, 위치는 전투 서버가 계산해 방 안 모두에게 스냅샷으로 보낸다.
+// 좌표는 전투 구역 기준점에서의 상대 좌표(미터)다. 기준점·스폰 위치·이동 속도는 스테이지 데이터가 확정되면 데이터로 옮긴다.
+
+message Vec3 {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+}
+
+// 클라이언트 -> 전투 서버: 이동 입력 (초당 20회). 서버는 길이를 1 이하로 잘라 쓴다.
+message PlayerInput {
+  float move_x = 1; // 월드 X 방향 (-1 ~ 1)
+  float move_z = 2; // 월드 Z 방향 (-1 ~ 1)
+}
+
+message PlayerState {
+  string player_id = 1;
+  Vec3 position = 2;
+}
+
+// 전투 서버 -> 클라이언트: 방 안 플레이어 상태 (초당 20회)
+message BattleSnapshot {
+  uint32 tick = 1;
+  repeated PlayerState players = 2;
+}
