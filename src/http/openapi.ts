@@ -39,7 +39,7 @@ interface Operation {
   /** 200 응답 메시지. 없으면 204 (본문 없음) */
   response?: DescMessage;
   /** 실패 상태 코드 -> 발생 조건. 응답 본문은 항상 n3.v1.ErrorResponse */
-  errors: Partial<Record<400 | 401 | 403 | 404 | 409, string>>;
+  errors: Partial<Record<400 | 401 | 403 | 404 | 409 | 429, string>>;
 }
 
 const UNAUTHORIZED = 'Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨';
@@ -63,7 +63,7 @@ const OPERATIONS: Operation[] = [
       '아이디는 4~20자 영문·숫자·밑줄(대소문자 구분), 비밀번호는 8~64자. 비밀번호는 scrypt 해시로만 저장한다.',
     request: { schema: RegisterRequestSchema, example: { id: 'alice', password: 'password123' } },
     response: RegisterResponseSchema,
-    errors: {},
+    errors: { 429: '같은 IP 에서 1분에 10번 넘게 요청' },
   },
   {
     method: 'post',
@@ -76,7 +76,7 @@ const OPERATIONS: Operation[] = [
       '로그인할 때마다 새 토큰이 나오고 그 아이디의 이전 토큰은 무효가 된다 (12시간 후 만료).',
     request: { schema: LoginRequestSchema, example: { id: 'alice', password: 'password123' } },
     response: LoginResponseSchema,
-    errors: {},
+    errors: { 429: '같은 IP 에서 1분에 30번, 또는 같은 아이디로 1분에 10번 넘게 요청' },
   },
   {
     method: 'get',
@@ -342,6 +342,7 @@ const ERROR_TEXT: Record<number, string> = {
   403: 'Forbidden',
   404: 'Not Found',
   409: 'Conflict',
+  429: 'Too Many Requests',
 };
 
 const protobufContent = (d: DescMessage) => ({ [PROTOBUF_CONTENT_TYPE]: { schema: ref(d.typeName) } });
@@ -354,7 +355,7 @@ N3 메인 서버 API (개발용 문서).
 - 아래 스키마는 \`.proto\` 메시지 구조를 보여 주기 위한 것이며, 필드명은 \`.proto\` 의 필드명, \`field N\` 은 필드 번호입니다.
   enum 은 바이너리에서 숫자로 전송됩니다.
 - 실패 응답은 HTTP 상태 코드와 함께 \`n3.v1.ErrorResponse\` 를 돌려줍니다. 204 는 본문이 없습니다.
-- 요청 본문이 올바른 protobuf 가 아니면 현재 500 (\`internal error\`) 이 반환됩니다.
+- 요청 본문이 올바른 protobuf 가 아니거나, 문자열이 256자·목록이 32개를 넘으면 400 입니다. 본문은 8KB 까지이며 넘으면 413 입니다.
 
 ### Swagger UI 제약
 Swagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).

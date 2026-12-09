@@ -3,7 +3,7 @@
   "info": {
     "title": "N3 Server API",
     "version": "0.1.0",
-    "description": "N3 메인 서버 API (개발용 문서).\n\n### 형식\n- 모든 요청·응답 본문은 **`application/x-protobuf`** (protobuf 바이너리)입니다. JSON 이 아닙니다.\n- 아래 스키마는 `.proto` 메시지 구조를 보여 주기 위한 것이며, 필드명은 `.proto` 의 필드명, `field N` 은 필드 번호입니다.\n  enum 은 바이너리에서 숫자로 전송됩니다.\n- 실패 응답은 HTTP 상태 코드와 함께 `n3.v1.ErrorResponse` 를 돌려줍니다. 204 는 본문이 없습니다.\n- 요청 본문이 올바른 protobuf 가 아니면 현재 500 (`internal error`) 이 반환됩니다.\n\n### Swagger UI 제약\nSwagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).\nPOST 는 각 API 설명의 바이너리 예시를 쓰세요. `npx protoc` 는 이 저장소의 devDependency 이며 저장소 루트에서 실행합니다.\n\n### 인증\n방·초대 API(`/rooms*`, `/invites*`)는 `Authorization: Bearer <access_token>` 헤더가 필요합니다. 토큰은 `/auth/login` 응답으로 받습니다.\n요청한 사람은 토큰으로 정해지며, 요청 본문에는 아이디를 넣지 않습니다. 본문이 없는 POST 도 있습니다 (스키마에 요청 본문이 없는 API).\n\n### 내부 API\n`/internal/*` 는 전투 동기화 서버 전용이며 `x-internal-key` 헤더가 필요합니다 (서버의 `INTERNAL_API_KEY` 와 같은 값).\n내부 API 는 **공개 포트(3000)가 아닌 내부 포트(`INTERNAL_PORT`, 기본 3001)** 에서만 열립니다. 공개 포트로 부르면 404 입니다.\nDocker 에서는 내부 포트를 외부에 열지 않고 같은 네트워크의 전투 서버만 부릅니다."
+    "description": "N3 메인 서버 API (개발용 문서).\n\n### 형식\n- 모든 요청·응답 본문은 **`application/x-protobuf`** (protobuf 바이너리)입니다. JSON 이 아닙니다.\n- 아래 스키마는 `.proto` 메시지 구조를 보여 주기 위한 것이며, 필드명은 `.proto` 의 필드명, `field N` 은 필드 번호입니다.\n  enum 은 바이너리에서 숫자로 전송됩니다.\n- 실패 응답은 HTTP 상태 코드와 함께 `n3.v1.ErrorResponse` 를 돌려줍니다. 204 는 본문이 없습니다.\n- 요청 본문이 올바른 protobuf 가 아니거나, 문자열이 256자·목록이 32개를 넘으면 400 입니다. 본문은 8KB 까지이며 넘으면 413 입니다.\n\n### Swagger UI 제약\nSwagger UI 는 protobuf 바이너리 본문을 만들 수 없어 **POST 는 Try it out 을 막아 두었습니다** (GET 만 실행 가능, 응답도 바이너리로 표시).\nPOST 는 각 API 설명의 바이너리 예시를 쓰세요. `npx protoc` 는 이 저장소의 devDependency 이며 저장소 루트에서 실행합니다.\n\n### 인증\n방·초대 API(`/rooms*`, `/invites*`)는 `Authorization: Bearer <access_token>` 헤더가 필요합니다. 토큰은 `/auth/login` 응답으로 받습니다.\n요청한 사람은 토큰으로 정해지며, 요청 본문에는 아이디를 넣지 않습니다. 본문이 없는 POST 도 있습니다 (스키마에 요청 본문이 없는 API).\n\n### 내부 API\n`/internal/*` 는 전투 동기화 서버 전용이며 `x-internal-key` 헤더가 필요합니다 (서버의 `INTERNAL_API_KEY` 와 같은 값).\n내부 API 는 **공개 포트(3000)가 아닌 내부 포트(`INTERNAL_PORT`, 기본 3001)** 에서만 열립니다. 공개 포트로 부르면 404 입니다.\nDocker 에서는 내부 포트를 외부에 열지 않고 같은 네트워크의 전투 서버만 부릅니다."
   },
   "tags": [
     {
@@ -76,6 +76,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests: 같은 IP 에서 1분에 10번 넘게 요청",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -105,6 +115,16 @@
               "application/x-protobuf": {
                 "schema": {
                   "$ref": "#/components/schemas/n3.v1.LoginResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests: 같은 IP 에서 1분에 30번, 또는 같은 아이디로 1분에 10번 넘게 요청",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
                 }
               }
             }
@@ -838,9 +858,10 @@
           "ERROR_CODE_BAD_REQUEST",
           "ERROR_CODE_UNAUTHORIZED",
           "ERROR_CODE_NOT_FOUND",
-          "ERROR_CODE_INTERNAL"
+          "ERROR_CODE_INTERNAL",
+          "ERROR_CODE_TOO_MANY_REQUESTS"
         ],
-        "description": "enum n3.v1.ErrorCode: ERROR_CODE_UNSPECIFIED=0, ERROR_CODE_BAD_REQUEST=1, ERROR_CODE_UNAUTHORIZED=2, ERROR_CODE_NOT_FOUND=3, ERROR_CODE_INTERNAL=4"
+        "description": "enum n3.v1.ErrorCode: ERROR_CODE_UNSPECIFIED=0, ERROR_CODE_BAD_REQUEST=1, ERROR_CODE_UNAUTHORIZED=2, ERROR_CODE_NOT_FOUND=3, ERROR_CODE_INTERNAL=4, ERROR_CODE_TOO_MANY_REQUESTS=5"
       },
       "n3.v1.HealthResponse": {
         "type": "object",

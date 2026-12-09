@@ -159,7 +159,9 @@ echo 'room_id: "ROOM_ID"' \
 | POST | `/invites/list` | (본문 없음) → `InviteList` | 받은 초대 목록 (폴링용) |
 | POST | `/invites/accept` | `AcceptInviteRequest` → `Room` | 초대 수락. 두 사람의 방이 만들어지고 바로 시작 |
 
-- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 403 / 404 / 409)와 함께 돌려줍니다.
+- 실패하면 `n3.v1.ErrorResponse`를 HTTP 상태 코드(400 / 401 / 403 / 404 / 409 / 413 / 429)와 함께 돌려줍니다.
+- 요청 본문은 8KB까지(넘으면 413), 문자열 256자·목록 32개까지(넘거나 protobuf가 아니면 400)입니다.
+- 로그인은 IP당 분당 30번·아이디당 분당 10번, 가입은 IP당 분당 10번까지입니다 (넘으면 429). 서버 1대 메모리 기준입니다.
 - `/rooms*`, `/invites*`는 헤더 `Authorization: Bearer <access_token>`이 필요합니다 (없거나 틀리면 401). 요청한 사람은 토큰으로 정하며 본문에 아이디를 넣지 않습니다.
 - 토큰은 `/auth/login`에 성공할 때마다 새로 발급되고, 그 아이디의 이전 토큰은 무효가 됩니다 (12시간 후 만료). 서버(MongoDB `sessions`)에는 해시만 저장합니다. 클라이언트는 저장하지 않고 접속할 때마다 로그인해 받습니다.
 

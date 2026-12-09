@@ -13,10 +13,13 @@ const { buildServer } = await import('../src/http/server.js');
 const { usersCollection } = await import('../src/session/users.js');
 const { hashPassword, verifyPassword } = await import('../src/session/password.js');
 const tokens = await import('../src/session/tokens.js');
+const { ErrorCode, ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
 const { LoginError, LoginRequestSchema, LoginResponseSchema, RegisterError, RegisterRequestSchema, RegisterResponseSchema } =
   await import('../src/generated/n3/v1/auth_pb.js');
 
-const app = buildServer({ docs: false });
+// 빈도 제한은 아래 '요청 빈도 제한' 에서 따로 확인하고, 나머지 테스트에서는 넉넉하게 둔다
+const roomy = { limit: 10_000, windowMs: 60_000 };
+const app = buildServer({ docs: false, authRateLimits: { loginPerIp: roomy, loginPerId: roomy, registerPerIp: roomy } });
 app.log.level = 'silent';
 
 before(async () => {
@@ -176,5 +179,48 @@ describe('액세스 토큰', () => {
     assert.equal(await tokens.verifyToken(token, expiresAt), undefined);
     assert.equal(await tokens.verifyToken(''), undefined);
     assert.equal(await tokens.verifyToken('x'.repeat(200)), undefined);
+  });
+});
+
+describe('요청 빈도 제한·본문 검사', () => {
+  const tight = buildServer({
+    docs: false,
+    authRateLimits: {
+      loginPerIp: { limit: 5, windowMs: 60_000 },
+      loginPerId: { limit: 2, windowMs: 60_000 },
+      registerPerIp: { limit: 2, windowMs: 60_000 },
+    },
+  });
+  tight.log.level = 'silent';
+  before(() => tight.ready());
+  after(() => tight.close());
+
+  const send = (url: string, payload: Buffer, ip = '10.0.0.1') =>
+    tight.inject({ method: 'POST', url, remoteAddress: ip, headers: { 'content-type': 'application/x-protobuf' }, payload });
+  const loginBody = (id: string) => Buffer.from(toBinary(LoginRequestSchema, create(LoginRequestSchema, { id, password: 'wrong-pass1' })));
+
+  test('같은 아이디로 로그인 시도가 많으면 429 (다른 아이디는 계속 가능)', async () => {
+    const id = newId();
+    assert.equal((await send('/auth/login', loginBody(id))).statusCode, 200);
+    assert.equal((await send('/auth/login', loginBody(id))).statusCode, 200);
+    const limited = await send('/auth/login', loginBody(id));
+    assert.equal(limited.statusCode, 429);
+    assert.equal(fromBinary(ErrorResponseSchema, limited.rawPayload).code, ErrorCode.TOO_MANY_REQUESTS);
+    assert.equal((await send('/auth/login', loginBody(newId()))).statusCode, 200);
+  });
+
+  test('같은 IP 에서 가입이 많으면 429, 다른 IP 는 가능', async () => {
+    const body = () => Buffer.from(toBinary(RegisterRequestSchema, create(RegisterRequestSchema, { id: newId(), password: 'password123' })));
+    assert.equal((await send('/auth/register', body(), '10.0.0.2')).statusCode, 200);
+    assert.equal((await send('/auth/register', body(), '10.0.0.2')).statusCode, 200);
+    assert.equal((await send('/auth/register', body(), '10.0.0.2')).statusCode, 429);
+    assert.equal((await send('/auth/register', body(), '10.0.0.3')).statusCode, 200);
+  });
+
+  test('protobuf 가 아닌 본문 400, 너무 긴 문자열 400, 8KB 넘는 본문 413', async () => {
+    assert.equal((await send('/auth/login', Buffer.from([0xff, 0xff, 0xff]), '10.0.0.4')).statusCode, 400);
+    const longId = Buffer.from(toBinary(LoginRequestSchema, create(LoginRequestSchema, { id: 'a'.repeat(300), password: 'x' })));
+    assert.equal((await send('/auth/login', longId, '10.0.0.5')).statusCode, 400);
+    assert.equal((await send('/auth/login', Buffer.alloc(9 * 1024, 0x0a), '10.0.0.6')).statusCode, 413);
   });
 });

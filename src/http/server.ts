@@ -4,7 +4,8 @@ import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { config } from '../config/index.js';
 import { ErrorCode, ErrorResponseSchema } from '../generated/n3/v1/common_pb.js';
 import { buildOpenApiDocument, DOCS_PREFIX } from './openapi.js';
-import { registerProtobufParser, sendProto } from './protobuf.js';
+import { BODY_LIMIT_BYTES, registerProtobufParser, sendProto } from './protobuf.js';
+import { DEFAULT_AUTH_RATE_LIMITS, type AuthRateLimits } from './rateLimit.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
@@ -13,11 +14,19 @@ import { roomRoutes } from './routes/rooms.js';
 export interface ServerOptions {
   /** /docs (Swagger UI) 와 /docs/json (OpenAPI) 노출 여부. 기본값은 config.docsEnabled */
   docs?: boolean;
+  /** 로그인·가입 빈도 제한. 기본값 DEFAULT_AUTH_RATE_LIMITS (테스트에서 바꿈) */
+  authRateLimits?: AuthRateLimits;
 }
+
+const STATUS_CODES: Record<number, ErrorCode> = {
+  401: ErrorCode.UNAUTHORIZED,
+  404: ErrorCode.NOT_FOUND,
+  429: ErrorCode.TOO_MANY_REQUESTS,
+};
 
 /** 두 서버가 함께 쓰는 기본 설정: protobuf 본문, 오류 응답 */
 function baseApp(): FastifyInstance {
-  const app = Fastify({ logger: true });
+  const app = Fastify({ logger: true, bodyLimit: BODY_LIMIT_BYTES });
 
   registerProtobufParser(app);
 
@@ -28,7 +37,7 @@ function baseApp(): FastifyInstance {
       reply,
       ErrorResponseSchema,
       {
-        code: !isClientError ? ErrorCode.INTERNAL : err.statusCode === 404 ? ErrorCode.NOT_FOUND : ErrorCode.BAD_REQUEST,
+        code: !isClientError ? ErrorCode.INTERNAL : (STATUS_CODES[err.statusCode!] ?? ErrorCode.BAD_REQUEST),
         message: isClientError ? err.message : 'internal error',
       },
       err.statusCode ?? 500,
@@ -42,7 +51,7 @@ function baseApp(): FastifyInstance {
 }
 
 /** 클라이언트용 공개 API (PORT). 내부 API 는 여기 없다: 공개 포트로 /internal/* 를 부르면 404 */
-export function buildServer({ docs = config.docsEnabled }: ServerOptions = {}): FastifyInstance {
+export function buildServer({ docs = config.docsEnabled, authRateLimits = DEFAULT_AUTH_RATE_LIMITS }: ServerOptions = {}): FastifyInstance {
   const app = baseApp();
 
   if (docs) {
@@ -56,7 +65,7 @@ export function buildServer({ docs = config.docsEnabled }: ServerOptions = {}): 
   }
 
   app.register(healthRoutes);
-  app.register(authRoutes, { prefix: '/auth' });
+  app.register(authRoutes, { prefix: '/auth', rateLimits: authRateLimits });
   app.register(roomRoutes);
 
   return app;
