@@ -222,3 +222,7 @@ docker compose -f docker-compose.battle.prod.yml --env-file .env.battle up -d
 | `MongoServerSelectionError` / 접속 실패 | MongoDB가 꺼져 있음 → MongoDB 서비스 실행 또는 Docker 방식 사용 |
 | `EADDRINUSE: 3000` | 다른 프로그램이 3000 포트 사용 중 → `.env`의 `PORT` 변경 |
 | `docker compose` 실행 시 연결 오류 | Docker Desktop이 꺼져 있음 → Docker Desktop 실행 |
+| 다른 PC에서 `서버에 연결할 수 없음` | 다른 PC에서 `Test-NetConnection <개발자 PC IPv4> -Port 3000` 실행. 실패하면 `team.json` IP, 같은 사내망, Windows 방화벽의 TCP 3000을 확인 |
+| TCP 3000은 성공하지만 로그인 로그가 없음 | 전달한 클라이언트가 `team` 프로필로 빌드됐는지 확인. Unity 에디터는 항상 `local` 프로필(`localhost`)을 사용 |
+| 로그인은 성공하지만 전투 입장이 안 됨 | UDP 7777 방화벽과 `rooms/battle-ticket` 로그, 전투 서버의 입장 요청/거절 로그를 순서대로 확인 |
+| team 접속이 느림 | `Measure-Command { Invoke-WebRequest http://<개발자 PC IPv4>:3000/rooms -UseBasicParsing }`로 HTTP 지연과 Unity 전투 씬 로딩 지연을 분리 |

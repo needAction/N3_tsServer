@@ -1,18 +1,18 @@
 # 전투 서버(Mirror)·클라이언트 설계
 
 GRAFTWAKE(Unity) 프로젝트 하나에서 **클라이언트**와 **전투 동기화 서버**를 따로 빌드하고, 전투 서버를 Docker로 띄워 N3_Server와 연결하는 설계입니다.
-이 문서는 설계 확정용이며, 아직 GRAFTWAKE에 코드나 빌드 스크립트를 추가하지 않았습니다.
+이 문서는 설계와 현재 구현의 경계를 함께 기록합니다. 현재 GRAFTWAKE에는 클라이언트·전투 서버 코드와 `N3 > 빌드` 프로필 빌드 스크립트가 추가되어 있으며, 아래에서 아직 구현되지 않은 전투 규칙은 별도로 표시합니다.
 
 - 대상: N3 개발자 (서버·클라이언트)
 - 기준: [README의 서버 구조 핵심 규칙 1~5](../README.md#서버-구조의-핵심), [내부 API](../README.md#내부-api-전투-동기화-서버-전용)
-- 작성일: 2026-12-07 · Unity 6000.3.30f1 · Mirror 96.11.6
+- 작성일: 2026-12-09 · Unity 6000.3.30f1 · Mirror 96.11.6
 
 ## 목차
 
 1. [전체 그림](#1-전체-그림)
 2. [폴더 규칙](#2-폴더-규칙)
 3. [코드 경계: 서버 코드와 클라이언트 코드](#3-코드-경계-서버-코드와-클라이언트-코드)
-4. [접속 설정: local / cloud](#4-접속-설정-local--cloud)
+4. [접속 설정: local / team / cloud](#4-접속-설정-local--team--cloud)
 5. [N3_Server 연결 흐름](#5-n3_server-연결-흐름)
 6. [Protobuf와 콘텐츠 데이터](#6-protobuf와-콘텐츠-데이터)
 7. [빌드와 Docker 배치](#7-빌드와-docker-배치)
@@ -416,7 +416,7 @@ flowchart LR
 - 이미지: `GRAFTWAKE/Docker/BattleServer/Dockerfile`, 빌드 컨텍스트는 `GRAFTWAKE/Builds/Server`. Burst 디버그 정보 폴더(`*_BurstDebugInformation_DoNotShip`)는 `Dockerfile.dockerignore`로 이미지에서 뺍니다.
 - `INTERNAL_API_KEY`는 `server`와 같은 표현을 써서 두 서비스의 값이 항상 같습니다. 기본값이 없어 `.env`에 꼭 넣어야 합니다.
 - 클라이언트의 `local` 접속 설정(`localhost:3000`, `127.0.0.1:7777`)이 이 구성과 맞습니다. Docker 없이 `npm run dev`로 메인 서버만 띄워도 주소는 같습니다.
-- 전투 서버 시작 코드(5장 연결 흐름)는 아직 없으므로, 지금 컨테이너는 빈 씬으로 실행만 됩니다.
+- 전투 서버 시작 코드와 Docker 실행은 구현되어 있습니다. 현재 로컬 Docker 검증에서 `n3-server`는 `3000/tcp`, `n3-battle`은 `7777/udp`를 호스트에 공개하고, 두 클라이언트의 입장·전투 시작 로그까지 확인했습니다. 실제 전투 판정·AI·스폰·웨이브·보상 집계는 아직 구현 범위로 확인하지 않습니다.
 
 ### 7.2.1 다른 작업자가 내 로컬 Docker로 접속 (team)
 
@@ -435,6 +435,35 @@ flowchart LR
 - 같은 사내망(공유기)에 있어야 합니다. 밖에서 접속하려면 포트 포워딩이나 VPN(Tailscale 등)이 필요하며 별도로 정합니다.
 - Windows 방화벽이 TCP 3000, UDP 7777 수신을 막으면 접속되지 않습니다. 현재는 Docker Desktop Backend 수신 허용 규칙(공용 네트워크)이 있습니다.
 - 메인 서버 3000번(공개 API)만 사내망에 열립니다. 내부 API(3001)는 Docker 네트워크 안에서만 열려 사내망에서 호출할 수 없습니다. MongoDB(27018)도 이 PC에서만 접속됩니다.
+
+#### 7.2.2 team 접속 진단
+
+다른 작업자 PC에서 먼저 메인 서버의 TCP 경로를 확인합니다.
+
+```powershell
+Test-NetConnection 192.168.1.34 -Port 3000
+```
+
+- `TcpTestSucceeded : True`: 메인 서버 포트까지 도달합니다. 로그인 요청이 Docker 로그에 남는지 확인하고, 전투만 실패하면 UDP `7777`과 입장권 발급을 확인합니다.
+- `False`: 개발자 PC의 실제 IPv4, `team.json`의 주소, Windows 방화벽, 두 PC가 같은 사내망인지 확인합니다.
+
+HTTP 응답 지연을 분리해서 확인하려면 다음을 사용합니다.
+
+```powershell
+Measure-Command {
+    Invoke-WebRequest http://192.168.1.34:3000/rooms -UseBasicParsing
+}
+```
+
+`SceneFlow.EnterBattle`은 전투 서버에 연결하기 전에 전투 씬을 먼저 로드합니다. 전투 버튼 이후의 지연은 네트워크뿐 아니라 Unity 씬 로딩 시간도 포함할 수 있습니다. 메인 서버 로그인은 `MainServerClient`의 10초 HTTP timeout을 사용하며, 전투 서버 연결이 끊기면 최대 3회 재접속을 시도합니다.
+
+로그 확인:
+
+```powershell
+docker compose logs -f --tail=0 server battle
+```
+
+로그에 `auth/login`이 없으면 클라이언트가 메인 서버까지 도달하지 않은 것이고, 로그인은 있지만 `rooms/battle-ticket` 또는 전투 서버의 `입장 요청`이 없으면 방 시작·입장권·UDP 경로를 순서대로 확인합니다.
 
 ### 7.3 cloud
 
