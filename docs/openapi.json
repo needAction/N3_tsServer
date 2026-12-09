@@ -467,6 +467,62 @@
         }
       }
     },
+    "/rooms/battle-ticket": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "전투 서버 입장권 (시작된 방의 참가자만)",
+        "description": "메인 서버가 Ed25519 로 서명한 1회용 입장권 (60초 유효). 클라이언트는 내용을 해석하지 않고 전투 서버 `JoinBattleRequest.ticket` 에 그대로 넣는다. 전투 서버에 접속(재접속 포함)할 때마다 새로 받는다.",
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK: `n3.v1.BattleTicket`",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.BattleTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found: 방에 있지 않음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: 방이 아직 시작되지 않음",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/invites": {
       "post": {
         "tags": [
@@ -983,6 +1039,27 @@
           }
         },
         "x-protobuf-message": "n3.v1.SetReadyRequest"
+      },
+      "n3.v1.BattleTicket": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.BattleTicket` (proto/n3/v1/ticket.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "payload": {
+            "type": "string",
+            "format": "byte",
+            "description": "field 1"
+          },
+          "signature": {
+            "type": "string",
+            "format": "byte",
+            "description": "field 2"
+          },
+          "key_id": {
+            "type": "string",
+            "description": "field 3"
+          }
+        },
+        "x-protobuf-message": "n3.v1.BattleTicket"
       },
       "n3.v1.InviteRequest": {
         "type": "object",

@@ -3,6 +3,7 @@ syntax = "proto3";
 package n3.v1;
 
 import "n3/v1/map.proto";
+import "n3/v1/ticket.proto";
 
 option csharp_namespace = "N3.Protocol.V1";
 
@@ -10,10 +11,11 @@ option csharp_namespace = "N3.Protocol.V1";
 // Mirror 메시지 본문을 이 Protobuf 바이트로 보낸다. Mirror 내장 실시간 동기화(SyncVar, NetworkTransform)는 예외.
 // 설계: docs/BATTLE_SERVER_DESIGN.md 5장
 
-// 클라이언트 -> 전투 서버: 접속 직후 입장 요청
+// 클라이언트 -> 전투 서버: 접속 직후 입장 요청. 방과 플레이어는 입장권 안의 값만 쓴다
 message JoinBattleRequest {
-  string room_id = 1;
-  string player_id = 2;
+  reserved 1, 2;
+  reserved "room_id", "player_id";
+  BattleTicket ticket = 3; // 메인 서버 POST /rooms/battle-ticket 응답 그대로
 }
 
 enum JoinBattleResult {
@@ -25,6 +27,7 @@ enum JoinBattleResult {
   JOIN_BATTLE_RESULT_LEFT = 5; // 재접속 대기 시간이 지났거나 재접속 횟수를 넘겨 이탈 처리됨
   JOIN_BATTLE_RESULT_BATTLE_FINISHED = 6; // 이미 끝난 전투
   JOIN_BATTLE_RESULT_SERVER_ERROR = 7; // 메인 서버 연결 실패 등
+  JOIN_BATTLE_RESULT_INVALID_TICKET = 8; // 입장권이 없거나, 서명이 틀렸거나, 만료됐거나, 이미 쓴 입장권
 }
 
 // 전투 서버 -> 클라이언트: 입장 결과. ACCEPTED가 아니면 서버가 곧 연결을 끊는다.

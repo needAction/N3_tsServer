@@ -21,6 +21,7 @@ import {
   RoomSchema,
   SetReadyRequestSchema,
 } from '../generated/n3/v1/room_pb.js';
+import { BattleTicketSchema } from '../generated/n3/v1/ticket_pb.js';
 import { PROTOBUF_CONTENT_TYPE } from './protobuf.js';
 
 export const DOCS_PREFIX = '/docs';
@@ -148,6 +149,17 @@ const OPERATIONS: Operation[] = [
     summary: '방 나가기. 방장이 나가면 방 삭제',
     description: '방에 없어도 204.',
     errors: { 401: UNAUTHORIZED },
+  },
+  {
+    method: 'post',
+    path: '/rooms/battle-ticket',
+    tag: 'rooms',
+    summary: '전투 서버 입장권 (시작된 방의 참가자만)',
+    description:
+      '메인 서버가 Ed25519 로 서명한 1회용 입장권 (60초 유효). 클라이언트는 내용을 해석하지 않고 전투 서버 `JoinBattleRequest.ticket` 에 그대로 넣는다. ' +
+      '전투 서버에 접속(재접속 포함)할 때마다 새로 받는다.',
+    response: BattleTicketSchema,
+    errors: { 401: UNAUTHORIZED, 404: '방에 있지 않음', 409: '방이 아직 시작되지 않음' },
   },
   {
     method: 'post',

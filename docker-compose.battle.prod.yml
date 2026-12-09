@@ -15,6 +15,7 @@ services:
     environment:
       MAIN_SERVER_URL: ${MAIN_SERVER_URL:-http://server:3000}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}   # 메인 서버와 같은 값
+      BATTLE_TICKET_PUBLIC_KEYS: ${BATTLE_TICKET_PUBLIC_KEYS:?}   # 입장권 확인 공개키 (비밀키는 넣지 않음)
       BATTLE_PORT: 7777
       BATTLE_ROOM_WARN: ${BATTLE_ROOM_WARN:-10}
     restart: always

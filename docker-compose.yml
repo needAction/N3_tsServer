@@ -9,6 +9,7 @@ services:
       MONGO_URI: mongodb://mongo:27017
       MONGO_DB: ${MONGO_DB:-n3}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-internal-key}
+      BATTLE_TICKET_SIGNING_KEY: ${BATTLE_TICKET_SIGNING_KEY:?npm run keys:battle-ticket 으로 .env 에 입장권 키를 만드세요}
       DOCS_ENABLED: ${DOCS_ENABLED:-true} # 이미지는 NODE_ENV=production 이라 로컬 Docker 에서만 /docs 를 켠다
     depends_on:
       mongo:
@@ -32,6 +33,7 @@ services:
     environment:
       MAIN_SERVER_URL: http://server:3000
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-internal-key}   # server 와 같은 표현이라 항상 같은 값
+      BATTLE_TICKET_PUBLIC_KEYS: ${BATTLE_TICKET_PUBLIC_KEYS:?npm run keys:battle-ticket 으로 .env 에 입장권 키를 만드세요}
       BATTLE_PORT: 7777
       BATTLE_ROOM_WARN: 10
     depends_on:

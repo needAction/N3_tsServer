@@ -59,6 +59,7 @@ npm run proto
 
 # 3) 환경 변수 파일 만들기
 cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
+npm run keys:battle-ticket    # 전투 입장권 키를 .env 에 추가 (없으면 서버가 시작하지 않음)
 ```
 
 - `npm run proto`를 처음 실행하면 `protoc` 36.2를 GitHub 공식 릴리스에서 자동으로 내려받습니다 (인터넷 필요).
@@ -139,7 +140,7 @@ docker push ghcr.io/<github-username>/n3-server:latest
    - 전투 서버 VM: `7777/udp`
 3. compose 파일과 환경 변수 파일을 VM에 복사 (환경 변수 파일은 `.env.production.example`을 복사해서 값 채우기)
    - 한 VM에 전부: `docker-compose.prod.yml`, `docker-compose.battle.prod.yml`, `.env.production`
-   - 전투 서버만 다른 VM: 그 VM에 `docker-compose.battle.prod.yml`과 `.env.battle` (`BATTLE_IMAGE`, `INTERNAL_API_KEY`, `MAIN_SERVER_URL`만 필요)
+   - 전투 서버만 다른 VM: 그 VM에 `docker-compose.battle.prod.yml`과 `.env.battle` (`BATTLE_IMAGE`, `INTERNAL_API_KEY`, `MAIN_SERVER_URL`, `BATTLE_TICKET_PUBLIC_KEYS`만 필요)
 4. 이미지가 비공개라면 VM에서 `docker login ghcr.io` (토큰: `read:packages` 권한). 두 이미지의 소유자가 다르면 그 토큰이 양쪽 패키지를 모두 읽을 수 있어야 합니다
 
 #### ③ 실행 및 업데이트 (클라우드 VM)
@@ -203,6 +204,8 @@ docker compose -f docker-compose.battle.prod.yml --env-file .env.battle up -d
 | `DOCS_ENABLED` | 전체 | 로컬 켜짐 / 로컬 Docker 켜짐 / 클라우드 꺼짐 | `/docs` API 문서(Swagger UI) 노출. 비워 두면 `NODE_ENV=production`일 때만 꺼짐 |
 | `CONTENT_DIR` | 전체 | 저장소 `content/` (Docker 이미지는 `/app/content`) | 기획 콘텐츠 JSON 폴더. 보통 비워 둠 ([content/README.md](../content/README.md)) |
 | `INTERNAL_API_KEY` | 전체 | 로컬 `dev-internal-key` / 클라우드 없음 (필수) | 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API가 모두 거부됨 |
+| `BATTLE_TICKET_SIGNING_KEY` | 전체 | 없음 (필수) | 전투 입장권 서명 비밀키 `<key_id>:<base64>`. `npm run keys:battle-ticket`으로 만듦. 메인 서버에만 둠 |
+| `BATTLE_TICKET_PUBLIC_KEYS` | 전투 서버 | 없음 (필수) | 위 비밀키의 공개키. compose가 전투 서버에 넘김. 비밀 아님 |
 | `SERVER_IMAGE` | 클라우드 | 없음 (필수) | 실행할 서버 이미지 주소 |
 | `MONGO_USER` | 클라우드 | 없음 (필수) | MongoDB 관리자 아이디 |
 | `MONGO_PASSWORD` | 클라우드 | 없음 (필수) | MongoDB 관리자 비밀번호 (영문/숫자 권장) |

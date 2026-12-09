@@ -7,6 +7,8 @@ export const config = {
   mongoDb: process.env.MONGO_DB ?? 'n3',
   // 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API는 모든 요청을 거부한다.
   internalApiKey: process.env.INTERNAL_API_KEY ?? '',
+  // 전투 입장권 서명 키 "<key_id>:<base64>". 비어 있으면 서버가 시작하지 않는다 (src/battle/tickets.ts)
+  battleTicketSigningKey: process.env.BATTLE_TICKET_SIGNING_KEY ?? '',
   // 기획 콘텐츠(JSON) 폴더. 기본값: 저장소의 content/ (Docker 이미지에서는 /app/content)
   contentDir: process.env.CONTENT_DIR ?? fileURLToPath(new URL('../../content/', import.meta.url)),
   // API 문서(/docs). 기본값: 개발에서는 켜고 NODE_ENV=production 에서는 끈다. DOCS_ENABLED=true/false 로 덮어쓴다.

@@ -207,6 +207,7 @@ GRAFTWAKE/Content/n3.v1.NetworkProfile/
 | --- | --- | --- | --- |
 | `MAIN_SERVER_URL` | 예 | `http://server:3000` | 내부 API를 부를 메인 서버 주소 |
 | `INTERNAL_API_KEY` | 예 | compose의 개발용 기본값 | `x-internal-key` 헤더 값. 비어 있으면 시작하지 않음 |
+| `BATTLE_TICKET_PUBLIC_KEYS` | 예 | `.env` (`npm run keys:battle-ticket`) | 입장권 확인 공개키 `<key_id>:<base64>[,...]`. 비어 있거나 형식이 틀리면 시작하지 않음 |
 | `BATTLE_PORT` | 아니오 | `7777` | KCP(UDP) 포트 |
 | `BATTLE_ROOM_WARN` | 아니오 | `10` | 동시 방 수가 이 값을 넘으면 경고 로그. 입장을 막지는 않음 |
 
@@ -260,10 +261,17 @@ sequenceDiagram
 
 ### 5.1 입장 (Mirror Authenticator)
 
-- 클라이언트는 접속 직후 `JoinBattle{room_id, player_id}` 메시지를 보냅니다 (Shared에 정의).
-- 전투 서버는 방마다 처음 한 번 `/internal/battles/setup`을 부르고 결과를 메모리에 보관합니다. 같은 방의 두 번째 입장자는 보관한 값으로 확인합니다.
-- `player_id`가 `player_ids`에 없거나, 이미 같은 `player_id`가 접속해 있으면 거절합니다.
-- 현재는 클라이언트가 보낸 `player_id`를 그대로 믿습니다. 메인 서버도 아직 로그인이 없기 때문입니다. 입장권 도입은 [8장](#8-미정-사항과-후속-작업)의 미정 사항입니다.
+- 클라이언트는 전투 서버에 접속(재접속 포함)할 때마다 메인 서버 `POST /rooms/battle-ticket`(로그인 토큰 필요)으로 **입장권**을 새로 받아 `JoinBattleRequest{ticket}`으로 보냅니다.
+- 입장권(`proto/n3/v1/ticket.proto`)은 메인 서버가 Ed25519로 서명한 `BattleTicketPayload{audience, room_id, player_id, issued_at_ms, expires_at_ms, ticket_id}`입니다. 60초 유효, 1회용.
+- 전투 서버(`BattleTicketVerifier`)는 다음 순서로 확인하고, 하나라도 틀리면 `INVALID_TICKET`으로 거절합니다. **메인 서버는 서명이 맞은 뒤에만 부릅니다** (위조 요청이 메인 서버 부하로 이어지지 않게).
+  1. `key_id`에 맞는 공개키로 서명 확인 (받은 payload 바이트 그대로)
+  2. `audience == "n3-battle"`, 필수 값, 유효 기간 5분 이하
+  3. 만료·발급 시각 (서버 사이 시계 차이 30초 허용)
+  4. `ticket_id`를 이미 썼는지 (만료될 때까지 기억)
+- 그다음 방마다 처음 한 번 `/internal/battles/setup`을 부르고 결과를 메모리에 보관합니다. 같은 방의 두 번째 입장자는 보관한 값으로 확인합니다.
+- 입장권의 `player_id`가 `player_ids`에 없거나, 이미 같은 `player_id`가 접속해 있으면 거절합니다. 클라이언트가 보낸 아이디는 따로 믿지 않습니다.
+- 전투 서버에는 공개키만 있습니다. 비밀키(`BATTLE_TICKET_SIGNING_KEY`)는 메인 서버에만 있어 전투 서버가 털려도 입장권을 만들 수 없습니다. Ed25519 확인은 Mirror에 포함된 BouncyCastle(`Mirror.BouncyCastle.Cryptography.dll`)을 씁니다.
+- 키 교체: 새 키를 만들어 전투 서버 `BATTLE_TICKET_PUBLIC_KEYS`에 쉼표로 추가 → 메인 서버 `BATTLE_TICKET_SIGNING_KEY`를 새 키로 → 1분 뒤 예전 공개키 제거.
 
 ### 5.2 내부 API 호출 규칙
 
@@ -471,7 +479,7 @@ flowchart LR
 | --- | --- | --- |
 | 전투 서버 배정 | **결정**: 전투 서버 하나, 설정 파일의 고정 주소 | 전투 서버를 여러 대로 늘릴 때(쿠버네티스 등) 메인 서버가 `Room`에 주소를 넣어 줄지 다시 정함 |
 | 프로세스당 방 수 | **결정**: 한 프로세스가 여러 방, 현재 10방 이하 운영 | 10방을 넘는 규모가 필요해지면 다시 정함 |
-| 입장 확인 | `player_id`를 그대로 신뢰 | 메인 서버가 시작 시 플레이어별 입장권을 발급하고 `BattleSetup`에 담아 전투 서버가 확인 (proto 변경) |
+| 입장 확인 | **결정**: 메인 서버가 서명한 1회용 입장권 (Ed25519, [5.1](#51-입장-mirror-authenticator)) | - |
 | 끊김·대기 시간 | 임시: 재접속 대기 5초, 3회 ([5.4](#54-끊김-임시-규칙)) | 확정 값, 이탈 시 승패, 처음 전원 접속 대기 시간 (기획) |
 | 맵 메시지 형식 | 미정 | `map.proto` 확정 후 |
 | Mirror 메시지 포맷 | **결정**: 직접 정의하는 메시지는 Protobuf, Mirror 내장 실시간 동기화는 예외 ([6장](#6-protobuf와-콘텐츠-데이터)) | - |

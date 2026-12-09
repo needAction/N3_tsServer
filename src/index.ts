@@ -1,3 +1,4 @@
+import { parseSigningKey } from './battle/tickets.js';
 import { config } from './config/index.js';
 import { loadContent, setContent } from './content/store.js';
 import { connectMongo, closeMongo } from './db/mongo.js';
@@ -7,6 +8,9 @@ import { ensureSessionIndexes, mongoTokenStore, setTokenStore } from './session/
 import { ensureStartedRoomIndexes, mongoStartedRoomStore, restoreStartedRooms } from './matchmaking/startedRooms.js';
 
 async function main() {
+  // 전투 입장권 서명 키를 먼저 확인한다. 없거나 형식이 틀리면 종료
+  parseSigningKey(config.battleTicketSigningKey);
+
   // 기획 콘텐츠를 먼저 읽고 검사한다. 틀린 곳이 있으면 DB 에 붙기 전에 종료 (오류 목록 출력)
   const loaded = await loadContent(config.contentDir);
   setContent(loaded);

@@ -14,6 +14,7 @@ services:
       MONGO_URI: mongodb://${MONGO_USER:?}:${MONGO_PASSWORD:?}@mongo:27017/?authSource=admin
       MONGO_DB: ${MONGO_DB:-n3}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}
+      BATTLE_TICKET_SIGNING_KEY: ${BATTLE_TICKET_SIGNING_KEY:?}   # 전투 입장권 서명 비밀키. 메인 서버에만
     depends_on:
       mongo:
         condition: service_healthy

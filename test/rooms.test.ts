@@ -2,11 +2,14 @@
 // 입장 유저 준비 -> 방장 시작 요청일 때만 STARTED 로 넘어가는지 확인한다.
 // 맵은 Room 응답에 없고, 전투 서버용 /internal/battles/setup 으로만 나가는지도 확인한다.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 
 process.env.INTERNAL_API_KEY ??= 'test-internal-key';
+// 테스트용 입장권 서명 키 (실행마다 새로 만듦)
+const testKey = generateKeyPairSync('ed25519');
+process.env.BATTLE_TICKET_SIGNING_KEY = `test:${Buffer.from(testKey.privateKey.export({ format: 'jwk' }).d!, 'base64url').toString('base64')}`;
 
 const { buildServer } = await import('../src/http/server.js');
 const { asPlayer, tokenOf } = await import('./helpers/asPlayer.js');
@@ -16,6 +19,8 @@ const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomState } = 
 const { ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
 const { BattleSetupRequestSchema, BattleSetupSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const rooms = await import('../src/matchmaking/rooms.js');
+const { BattleTicketSchema, BattleTicketPayloadSchema } = await import('../src/generated/n3/v1/ticket_pb.js');
+const { parseSigningKey, TICKET_AUDIENCE, TICKET_TTL_MS } = await import('../src/battle/tickets.js');
 
 const app = buildServer();
 app.log.level = 'silent';
@@ -234,5 +239,56 @@ describe('방 API 인증', () => {
     assert.equal(res.statusCode, 200);
     const ids = fromBinary(RoomSchema, res.rawPayload).members.map((m) => m.playerId);
     assert.deepEqual(ids, [a, b]);
+  });
+});
+
+describe('전투 입장권 (/rooms/battle-ticket)', () => {
+  const ticket = (playerId: string) => asPlayer(app, playerId, '/rooms/battle-ticket');
+
+  test('시작된 방의 참가자: 공개키로 확인되는 1회용 입장권', async () => {
+    const { a, b, roomId } = await twoPlayers();
+    await ok('/rooms/ready', b, { ready: true });
+    await ok('/rooms/start', a);
+
+    const before = Date.now();
+    const res = await ticket(b);
+    assert.equal(res.statusCode, 200, errMsg(res.rawPayload));
+    const t = fromBinary(BattleTicketSchema, res.rawPayload);
+    assert.equal(t.keyId, 'test');
+    assert.ok(verify(null, t.payload, testKey.publicKey, t.signature), 'signature');
+
+    const p = fromBinary(BattleTicketPayloadSchema, t.payload);
+    assert.equal(p.audience, TICKET_AUDIENCE);
+    assert.equal(p.roomId, roomId);
+    assert.equal(p.playerId, b);
+    assert.ok(Number(p.issuedAtMs) >= before);
+    assert.equal(Number(p.expiresAtMs - p.issuedAtMs), TICKET_TTL_MS);
+
+    // 다시 받으면 다른 입장권 (재접속마다 새로 받음)
+    const again = fromBinary(BattleTicketPayloadSchema, fromBinary(BattleTicketSchema, (await ticket(b)).rawPayload).payload);
+    assert.notEqual(again.ticketId, p.ticketId);
+  });
+
+  test('payload 를 바꾸면 서명이 맞지 않는다', async () => {
+    const { a, b } = await twoPlayers();
+    await ok('/rooms/ready', b, { ready: true });
+    await ok('/rooms/start', a);
+    const t = fromBinary(BattleTicketSchema, (await ticket(a)).rawPayload);
+    const forged = toBinary(BattleTicketPayloadSchema, { ...fromBinary(BattleTicketPayloadSchema, t.payload), playerId: 'someone_else' });
+    assert.equal(verify(null, forged, testKey.publicKey, t.signature), false);
+  });
+
+  test('대기 중인 방 409, 방에 없음 404, 토큰 없음 401', async () => {
+    const { a } = await twoPlayers();
+    assert.equal((await ticket(a)).statusCode, 409);
+    assert.equal((await ticket(`nobody-${randomUUID()}`)).statusCode, 404);
+    assert.equal((await app.inject({ method: 'POST', url: '/rooms/battle-ticket' })).statusCode, 401);
+  });
+
+  test('서명 키 형식 검사', () => {
+    for (const bad of ['', 'nokey', 'k1:short', 'bad id:' + Buffer.alloc(32).toString('base64'), 'k1:a:b']) {
+      assert.throws(() => parseSigningKey(bad), /BATTLE_TICKET_SIGNING_KEY/, bad);
+    }
+    assert.equal(parseSigningKey('k1:' + Buffer.alloc(32, 1).toString('base64')).keyId, 'k1');
   });
 });

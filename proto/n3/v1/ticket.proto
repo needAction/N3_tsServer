@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// 전투 입장권: 메인 서버가 Ed25519 로 서명하고, 클라이언트가 전투 서버에 그대로 전달하고, 전투 서버가 공개키로 확인한다.
+// - 클라이언트는 전투 서버에 접속(재접속 포함)할 때마다 POST /rooms/battle-ticket 으로 새로 받는다. 1회용, 60초 유효
+// - 전투 서버는 서명이 맞아야 메인 서버에 방 정보를 조회한다. 위조된 요청이 메인 서버까지 가지 않는다
+// - 전투 서버에는 공개키만 있어 전투 서버가 털려도 입장권을 만들 수 없다
+// 설계: docs/BATTLE_SERVER_DESIGN.md 5.1
+
+// 서명 대상. 이 메시지의 바이너리를 BattleTicket.payload 에 그대로 담는다 (다시 직렬화하지 않고 받은 바이트로 검증)
+message BattleTicketPayload {
+  string audience = 1;     // 용도. 항상 "n3-battle"
+  string room_id = 2;
+  string player_id = 3;    // 입장할 플레이어. 전투 서버는 이 값만 믿는다
+  int64 issued_at_ms = 4;  // 발급 시각 (Unix ms)
+  int64 expires_at_ms = 5; // 만료 시각 (Unix ms)
+  string ticket_id = 6;    // 1회용 확인용 랜덤 값
+}
+
+// POST /rooms/battle-ticket 응답. 클라이언트는 내용을 해석하지 않고 JoinBattleRequest.ticket 에 넣는다
+message BattleTicket {
+  bytes payload = 1;   // BattleTicketPayload 바이너리
+  bytes signature = 2; // payload 의 Ed25519 서명 (64 bytes)
+  string key_id = 3;   // 서명 키 이름. 키를 바꿀 때 전투 서버가 공개키를 고르는 데 쓴다
+}

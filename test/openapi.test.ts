@@ -93,7 +93,7 @@ describe('Swagger UI / OpenAPI', () => {
 
   test('문서의 경로 목록 = 실제 라우트 (/docs 제외)', () => {
     const actual = [...registered].sort();
-    assert.equal(actual.length, 15);
+    assert.equal(actual.length, 16);
     const documented = DOCUMENTED_ROUTES.map((r) => `${r.method} ${r.path}`).sort();
     assert.deepEqual(documented, actual);
     for (const r of DOCUMENTED_ROUTES) assert.ok(doc.paths[r.path][r.method.toLowerCase()], `${r.method} ${r.path}`);

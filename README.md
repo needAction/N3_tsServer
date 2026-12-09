@@ -154,6 +154,7 @@ echo 'room_id: "ROOM_ID"' \
 | POST | `/rooms/start` | (본문 없음) → `Room` | 방장 전용 게임 시작. 방장 아님 403, 정원 미달·입장 유저 미준비 409. 이미 시작된 방이면 그 방을 그대로 반환 |
 | POST | `/rooms/mine` | (본문 없음) → `Room` | 내 방 상태 (폴링용) |
 | POST | `/rooms/leave` | (본문 없음) → 204 | 방 나가기. 방장이 나가면 방 삭제 |
+| POST | `/rooms/battle-ticket` | (본문 없음) → `BattleTicket` | 전투 서버 입장권 (시작된 방의 참가자만, 1회용 60초). 전투 서버에 접속할 때마다 새로 받음. 시작 전 409 |
 | POST | `/invites` | `InviteRequest` → `Invite` | 초대 보내기 (30초 후 만료) |
 | POST | `/invites/list` | (본문 없음) → `InviteList` | 받은 초대 목록 (폴링용) |
 | POST | `/invites/accept` | `AcceptInviteRequest` → `Room` | 초대 수락. 두 사람의 방이 만들어지고 바로 시작 |
