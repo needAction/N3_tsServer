@@ -19,6 +19,8 @@ export function requireAuth(app: FastifyInstance): void {
     const token = BEARER.exec(req.headers.authorization ?? '')?.[1];
     const playerId = token ? await verifyToken(token) : undefined;
     if (!playerId) {
+      // 잘못된 접속 기록. 토큰 값은 남기지 않는다
+      req.log.warn({ ip: req.ip, method: req.method, url: req.url, reason: token ? 'invalid or expired token' : 'missing token' }, 'unauthorized');
       return sendProto(reply, ErrorResponseSchema, { code: ErrorCode.UNAUTHORIZED, message: 'unauthorized' }, 401);
     }
     req.playerId = playerId;

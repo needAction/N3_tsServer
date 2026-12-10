@@ -32,8 +32,9 @@ function baseApp(): FastifyInstance {
 
   app.setErrorHandler((err: FastifyError, req, reply) => {
     const isClientError = (err.statusCode ?? 500) < 500;
-    // 클라이언트 잘못(4xx, 빈도 제한 포함)은 한 줄로만 남긴다. 서버 오류만 스택까지
-    if (isClientError) req.log.warn({ statusCode: err.statusCode, reason: err.message }, 'request rejected');
+    // 클라이언트 잘못(4xx, 빈도 제한 포함)은 누가(IP) 무엇을 했는지 한 줄로 남긴다. 서버 오류만 스택까지
+    if (isClientError)
+      req.log.warn({ ip: req.ip, method: req.method, url: req.url, statusCode: err.statusCode, reason: err.message }, 'request rejected');
     else req.log.error(err);
     sendProto(
       reply,

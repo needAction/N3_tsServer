@@ -18,6 +18,8 @@ function isValidKey(key: unknown): boolean {
 export async function internalRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('onRequest', async (req, reply) => {
     if (!isValidKey(req.headers['x-internal-key'])) {
+      // 내부 포트에 키 없이 들어온 요청. 키 값은 남기지 않는다
+      req.log.warn({ ip: req.ip, method: req.method, url: req.url, reason: 'invalid internal key' }, 'unauthorized');
       return sendProto(reply, ErrorResponseSchema, { code: ErrorCode.UNAUTHORIZED, message: 'unauthorized' }, 401);
     }
   });

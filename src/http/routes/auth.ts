@@ -56,7 +56,10 @@ export async function authRoutes(app: FastifyInstance, { rateLimits }: { rateLim
     app,
     { path: '/login', request: LoginRequestSchema, response: LoginResponseSchema, before: perIp(loginPerIp) },
     async ({ id, password }, req) => {
-      limit(loginPerId, id);
+      if (!loginPerId.hit(id)) {
+        req.log.warn({ ip: req.ip, id }, 'login rate limited'); // 같은 아이디로 비밀번호 대입 의심
+        throw new HttpError(429, 'too many requests');
+      }
       const result = await loginUser(id, password);
       req.log.info({ id, result }, 'login');
       if (result !== 'ok') return { error: LOGIN_ERRORS[result] };
