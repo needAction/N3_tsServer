@@ -137,7 +137,7 @@
         "tags": [
           "rooms"
         ],
-        "summary": "입장 가능한 방 목록 (WAITING, 정원 미달)",
+        "summary": "입장 가능한 방 목록 (WAITING, 정원 미달), 방 번호 순",
         "security": [
           {
             "accessToken": []
@@ -173,6 +173,18 @@
           "rooms"
         ],
         "summary": "방 만들기 (만든 사람이 방장)",
+        "description": "본문은 없어도 된다 (제목 없는 방). 제목은 앞뒤 공백을 지우고 최대 20자. 방 번호(`room_no`)는 지금 있는 방이 쓰지 않는 가장 작은 번호(1부터)를 받는다.\n\n**요청 예시** `n3.v1.CreateRoomRequest { title: \"한 판 하실 분\" }`\n\n바이너리(hex, 20 bytes): `0a 12 ed 95 9c 20 ed 8c 90 20 ed 95 98 ec 8b a4 20 eb b6 84`\n\n```sh\necho 'title: \"한 판 하실 분\"' \\\n  | npx protoc -I proto --encode=n3.v1.CreateRoomRequest n3/v1/room.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'authorization: Bearer <ACCESS_TOKEN>' http://localhost:3000/rooms/create \\\n  | npx protoc -I proto --decode=n3.v1.Room n3/v1/room.proto\n```",
+        "requestBody": {
+          "required": true,
+          "description": "`n3.v1.CreateRoomRequest` 바이너리",
+          "content": {
+            "application/x-protobuf": {
+              "schema": {
+                "$ref": "#/components/schemas/n3.v1.CreateRoomRequest"
+              }
+            }
+          }
+        },
         "security": [
           {
             "accessToken": []
@@ -190,7 +202,7 @@
             }
           },
           "400": {
-            "description": "Bad Request: 이미 대기 중인 방에 있음",
+            "description": "Bad Request: 이미 대기 중인 방에 있음 / 제목이 20자를 넘음",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -1011,6 +1023,15 @@
           "can_start": {
             "type": "boolean",
             "description": "field 7"
+          },
+          "room_no": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 8"
+          },
+          "title": {
+            "type": "string",
+            "description": "field 9"
           }
         },
         "x-protobuf-message": "n3.v1.Room"
@@ -1038,6 +1059,17 @@
           "ROOM_STATE_STARTED"
         ],
         "description": "enum n3.v1.RoomState: ROOM_STATE_UNSPECIFIED=0, ROOM_STATE_WAITING=1, ROOM_STATE_STARTED=2"
+      },
+      "n3.v1.CreateRoomRequest": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.CreateRoomRequest` (proto/n3/v1/room.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "field 1"
+          }
+        },
+        "x-protobuf-message": "n3.v1.CreateRoomRequest"
       },
       "n3.v1.JoinRoomRequest": {
         "type": "object",

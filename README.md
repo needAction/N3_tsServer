@@ -147,8 +147,8 @@ echo 'room_id: "ROOM_ID"' \
 | GET | `/health` | → `HealthResponse` | 서버 상태 확인 |
 | POST | `/auth/register` | `RegisterRequest` → `RegisterResponse` | 회원가입. 항상 200, `error`: 0 성공 / 1 이미 있는 아이디 / 2 아이디 형식 틀림 / 3 비밀번호 형식 틀림 |
 | POST | `/auth/login` | `LoginRequest` → `LoginResponse` | 로그인. 항상 200, `error`: 0 성공 / 1 없는 아이디 / 2 비밀번호 틀림. 성공하면 `access_token` |
-| GET | `/rooms` | → `RoomList` | 입장 가능한 방 목록 |
-| POST | `/rooms/create` | (본문 없음) → `Room` | 방 만들기 (만든 사람이 방장) |
+| GET | `/rooms` | → `RoomList` | 입장 가능한 방 목록 (방 번호 순) |
+| POST | `/rooms/create` | `CreateRoomRequest`(생략 가능) → `Room` | 방 만들기 (만든 사람이 방장). 제목은 최대 20자, 넘으면 400. 방 번호는 비어 있는 가장 작은 번호 |
 | POST | `/rooms/join` | `JoinRoomRequest` → `Room` | 방 입장 |
 | POST | `/rooms/ready` | `SetReadyRequest` → `Room` | 입장 유저의 준비 / 준비 취소. 상태만 바꾸며 시작하지 않음. 방장이 보내면 400 |
 | POST | `/rooms/start` | (본문 없음) → `Room` | 방장 전용 게임 시작. 방장 아님 403, 정원 미달·입장 유저 미준비 409. 이미 시작된 방이면 그 방을 그대로 반환 |

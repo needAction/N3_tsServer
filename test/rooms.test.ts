@@ -13,7 +13,7 @@ process.env.BATTLE_TICKET_SIGNING_KEY = `test:${Buffer.from(testKey.privateKey.e
 
 const { buildInternalServer, buildServer } = await import('../src/http/server.js');
 const { asPlayer, tokenOf } = await import('./helpers/asPlayer.js');
-const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomListSchema, RoomState } = await import(
+const { CreateRoomRequestSchema, JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema, RoomListSchema, RoomState } = await import(
   '../src/generated/n3/v1/room_pb.js'
 );
 const { ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
@@ -334,5 +334,40 @@ describe('2인 전용: 두 사람 외에는 들어올 수 없다', () => {
     assert.equal((await asPlayer(app, third, '/rooms/battle-ticket')).statusCode, 404);
     const { setup } = await battleSetup(roomId);
     assert.deepEqual(setup!.playerIds, [a, b]);
+  });
+});
+
+describe('방 제목·번호', () => {
+  const createWith = (playerId: string, title: string) => asPlayer(app, playerId, '/rooms/create', CreateRoomRequestSchema, { title });
+  const list = async (playerId: string) =>
+    fromBinary(RoomListSchema, (await app.inject({ method: 'GET', url: '/rooms', headers: { authorization: `Bearer ${await tokenOf(playerId)}` } })).rawPayload).rooms;
+
+  test('제목은 앞뒤 공백·제어 문자를 정리해 저장하고 목록에도 나온다', async () => {
+    const a = `host-${randomUUID()}`;
+    const res = await createWith(a, '  한 판\n하실 분  ');
+    assert.equal(res.statusCode, 200, errMsg(res.rawPayload));
+    const room = fromBinary(RoomSchema, res.rawPayload);
+    assert.equal(room.title, '한 판 하실 분');
+    assert.equal((await list(a)).find((r) => r.roomId === room.roomId)?.title, '한 판 하실 분');
+  });
+
+  test('본문 없이 만들면 제목 없음, 20자 넘으면 400 (20자는 허용)', async () => {
+    assert.equal((await ok('/rooms/create', `host-${randomUUID()}`)).title, '');
+    assert.equal((await createWith(`host-${randomUUID()}`, '가'.repeat(20))).statusCode, 200);
+    const tooLong = await createWith(`host-${randomUUID()}`, '가'.repeat(21));
+    assert.equal(tooLong.statusCode, 400, errMsg(tooLong.rawPayload));
+  });
+
+  test('번호는 지금 있는 방끼리 겹치지 않고, 방이 없어지면 그 번호를 다시 쓴다', async () => {
+    const a = `host-${randomUUID()}`;
+    const first = await ok('/rooms/create', a);
+    assert.ok(first.roomNo >= 1);
+    const numbers = (await list(a)).map((r) => r.roomNo);
+    assert.equal(new Set(numbers).size, numbers.length);
+    assert.deepEqual(numbers, [...numbers].sort((x, y) => x - y)); // 번호 순
+
+    await asPlayer(app, a, '/rooms/leave');
+    const again = await ok('/rooms/create', `host-${randomUUID()}`);
+    assert.equal(again.roomNo, first.roomNo);
   });
 });

@@ -69,7 +69,7 @@ describe('Swagger UI / OpenAPI', () => {
 
   test('Room 스키마가 .proto 필드(can_start 포함)를 그대로 보여 준다', () => {
     const fields = Object.keys(doc.components.schemas['n3.v1.Room'].properties!);
-    assert.deepEqual(fields, ['room_id', 'host_id', 'members', 'state', 'can_start']);
+    assert.deepEqual(fields, ['room_id', 'host_id', 'members', 'state', 'can_start', 'room_no', 'title']);
   });
 
   test('204 응답은 본문이 없다', () => {

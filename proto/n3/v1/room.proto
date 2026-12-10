@@ -27,6 +27,10 @@ message Room {
   // 방장의 게임 시작 버튼 활성화 여부 (WAITING + 정원 충족 + 입장 유저 준비).
   // 클라이언트는 이 값으로 버튼을 갱신하고, 실제 시작 가능 여부는 /rooms/start 에서 서버가 다시 확인한다.
   bool can_start = 7;
+  // 로비에 보이는 방 번호. 지금 있는 방이 쓰지 않는 가장 작은 번호(1부터)를 받고, 방이 없어지면 다시 쓴다
+  uint32 room_no = 8;
+  // 방 제목 (만들 때 정함, 앞뒤 공백 제거). 비어 있으면 클라이언트가 기본 제목을 보여 준다
+  string title = 9;
 }
 
 message Invite {
@@ -37,7 +41,12 @@ message Invite {
 
 // 방·초대 API 는 모두 헤더 Authorization: Bearer <access_token> 이 필요하다 (없거나 틀리면 401).
 // 요청한 사람은 토큰으로 정한다. 예전 player_id 필드(1)는 쓰지 않는다.
-// /rooms/create, /rooms/start, /rooms/mine, /rooms/leave, /invites/list 는 본문이 없다.
+// /rooms/start, /rooms/mine, /rooms/leave, /invites/list 는 본문이 없다.
+
+// /rooms/create 본문. 본문 없이 보내도 된다 (제목 없음). 제목이 20자를 넘으면 400
+message CreateRoomRequest {
+  string title = 1;
+}
 
 message JoinRoomRequest {
   reserved 1;

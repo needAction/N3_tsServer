@@ -7,9 +7,12 @@ const ROOM_SIZE = 2;
 const PRESENCE_TIMEOUT_MS = 15_000; // 이 시간 동안 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냄
 export const BATTLE_TIMEOUT_MS = 60 * 60_000; // 전투 결과가 이 시간 안에 오지 않으면 시작된 방을 지움
 const INVITE_TTL_MS = 30_000;
+export const MAX_TITLE_LENGTH = 20; // 방 제목 최대 글자 수 (유니코드 문자 기준)
 
 export interface Room {
   roomId: string;
+  roomNo: number; // 로비에 보이는 번호. 지금 있는 방끼리만 겹치지 않는다
+  title: string; // 비어 있을 수 있음
   hostId: string;
   playerIds: string[];
   ready: Set<string>;
@@ -64,7 +67,14 @@ export async function removeStartedRoom(roomId: string): Promise<void> {
 /** 서버 시작 시 저장소에서 읽은 시작된 방을 메모리에 되살린다. 이미 있는 방은 건드리지 않는다. */
 export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'hostId' | 'playerIds' | 'seed' | 'map' | 'startedAt'>): void {
   if (rooms.has(saved.roomId)) return;
-  const room: Room = { ...saved, playerIds: [...saved.playerIds], ready: new Set(), state: 'started' };
+  const room: Room = {
+    ...saved,
+    roomNo: nextRoomNo(),
+    title: '',
+    playerIds: [...saved.playerIds],
+    ready: new Set(),
+    state: 'started',
+  };
   rooms.set(room.roomId, room);
   for (const p of room.playerIds) if (!playerRoom.has(p)) playerRoom.set(p, room.roomId);
 }
@@ -97,8 +107,11 @@ export function touch(playerId?: string, now = Date.now()): void {
   for (const [id, inv] of invites) if (now > inv.expiresAt) invites.delete(id);
 }
 
+/** 들어갈 수 있는 방 (대기 중 + 정원 미달), 방 번호 순 */
 export function listRooms(): Room[] {
-  return [...rooms.values()].filter((r) => r.state === 'waiting' && r.playerIds.length < ROOM_SIZE);
+  return [...rooms.values()]
+    .filter((r) => r.state === 'waiting' && r.playerIds.length < ROOM_SIZE)
+    .sort((a, b) => a.roomNo - b.roomNo);
 }
 
 export function getMyRoom(playerId: string): Room {
@@ -107,10 +120,12 @@ export function getMyRoom(playerId: string): Room {
   return room;
 }
 
-/** A: 방 만들기 */
-export function createRoom(playerId: string): Room {
+/** A: 방 만들기. 제목은 앞뒤 공백을 지우고, 줄바꿈 같은 제어 문자는 공백으로 바꾼다 */
+export function createRoom(playerId: string, title = ''): Room {
+  const clean = title.replace(/\p{Cc}/gu, ' ').trim();
+  if ([...clean].length > MAX_TITLE_LENGTH) throw new MatchError(400, 'title is too long');
   ensureFree(playerId);
-  return addRoom([playerId]);
+  return addRoom([playerId], clean);
 }
 
 /** B: 방 들어가기 */
@@ -188,7 +203,7 @@ export function acceptInvite(playerId: string, inviteId: string): Room {
   if (!lastSeen.has(invite.fromId)) throw new MatchError(400, 'inviter is offline');
   ensureFree(invite.fromId);
   ensureFree(playerId);
-  const room = addRoom([invite.fromId, playerId]);
+  const room = addRoom([invite.fromId, playerId], '');
   start(room);
   return room;
 }
@@ -227,9 +242,19 @@ function ensureFree(playerId: string): void {
   playerRoom.delete(playerId);
 }
 
-function addRoom(playerIds: string[]): Room {
+/** 지금 있는 방이 쓰지 않는 가장 작은 번호 (1부터) */
+function nextRoomNo(): number {
+  const used = new Set([...rooms.values()].map((r) => r.roomNo));
+  let no = 1;
+  while (used.has(no)) no++;
+  return no;
+}
+
+function addRoom(playerIds: string[], title: string): Room {
   const room: Room = {
     roomId: randomUUID(),
+    roomNo: nextRoomNo(),
+    title,
     hostId: playerIds[0],
     playerIds,
     ready: new Set(),

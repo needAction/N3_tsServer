@@ -2,6 +2,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   AcceptInviteRequestSchema,
+  CreateRoomRequestSchema,
   InviteListSchema,
   InviteRequestSchema,
   InviteSchema,
@@ -24,6 +25,8 @@ const toRoom = (r: rooms.Room): MessageInitShape<typeof RoomSchema> => ({
   members: r.playerIds.map((playerId) => ({ playerId, ready: rooms.isReady(r, playerId) })),
   state: r.state === 'started' ? RoomState.STARTED : RoomState.WAITING,
   canStart: rooms.canStart(r),
+  roomNo: r.roomNo,
+  title: r.title,
 });
 
 const toInvite = (i: rooms.Invite): MessageInitShape<typeof InviteSchema> => ({
@@ -50,8 +53,10 @@ export async function roomRoutes(app: FastifyInstance): Promise<void> {
     return sendProto(reply, RoomListSchema, { rooms: rooms.listRooms().map(toRoom) });
   });
 
+  // 본문(CreateRoomRequest)은 없어도 된다: 제목 없는 방
   app.post('/rooms/create', async (req, reply) => {
-    return sendProto(reply, RoomSchema, toRoom(rooms.createRoom(player(req))));
+    const { title } = req.body === undefined ? { title: '' } : decodeBody(CreateRoomRequestSchema, req.body);
+    return sendProto(reply, RoomSchema, toRoom(rooms.createRoom(player(req), title)));
   });
 
   app.post('/rooms/join', async (req, reply) => {

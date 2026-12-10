@@ -13,6 +13,7 @@ import { ErrorResponseSchema, HealthResponseSchema } from '../generated/n3/v1/co
 import { BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../generated/n3/v1/internal_pb.js';
 import {
   AcceptInviteRequestSchema,
+  CreateRoomRequestSchema,
   InviteListSchema,
   InviteRequestSchema,
   InviteSchema,
@@ -82,7 +83,7 @@ const OPERATIONS: Operation[] = [
     method: 'get',
     path: '/rooms',
     tag: 'rooms',
-    summary: '입장 가능한 방 목록 (WAITING, 정원 미달)',
+    summary: '입장 가능한 방 목록 (WAITING, 정원 미달), 방 번호 순',
     response: RoomListSchema,
     errors: { 401: UNAUTHORIZED },
   },
@@ -91,8 +92,12 @@ const OPERATIONS: Operation[] = [
     path: '/rooms/create',
     tag: 'rooms',
     summary: '방 만들기 (만든 사람이 방장)',
+    description:
+      '본문은 없어도 된다 (제목 없는 방). 제목은 앞뒤 공백을 지우고 최대 20자. ' +
+      '방 번호(`room_no`)는 지금 있는 방이 쓰지 않는 가장 작은 번호(1부터)를 받는다.',
+    request: { schema: CreateRoomRequestSchema, example: { title: '한 판 하실 분' } },
     response: RoomSchema,
-    errors: { 400: '이미 대기 중인 방에 있음', 401: UNAUTHORIZED },
+    errors: { 400: '이미 대기 중인 방에 있음 / 제목이 20자를 넘음', 401: UNAUTHORIZED },
   },
   {
     method: 'post',
