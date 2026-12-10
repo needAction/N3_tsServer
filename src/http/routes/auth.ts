@@ -1,5 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { ErrorCode, ErrorResponseSchema } from '../../generated/n3/v1/common_pb.js';
+import type { FastifyInstance } from 'fastify';
 import {
   LoginError,
   LoginRequestSchema,
@@ -10,7 +9,7 @@ import {
 } from '../../generated/n3/v1/auth_pb.js';
 import { issueToken } from '../../session/tokens.js';
 import { loginUser, registerUser, type LoginResult, type RegisterResult } from '../../session/users.js';
-import { decodeBody, sendProto } from '../protobuf.js';
+import { HttpError, protoRoute } from '../protobuf.js';
 import { FixedWindowLimiter, type AuthRateLimits } from '../rateLimit.js';
 
 const REGISTER_ERRORS: Record<RegisterResult, RegisterError> = {
@@ -26,8 +25,10 @@ const LOGIN_ERRORS: Record<LoginResult, LoginError> = {
   invalid_password: LoginError.INVALID_PASSWORD,
 };
 
-const tooMany = (reply: FastifyReply) =>
-  sendProto(reply, ErrorResponseSchema, { code: ErrorCode.TOO_MANY_REQUESTS, message: 'too many requests' }, 429);
+/** 빈도 제한에 걸리면 429 (응답 code 는 TOO_MANY_REQUESTS) */
+function limit(limiter: FixedWindowLimiter, key: string): void {
+  if (!limiter.hit(key)) throw new HttpError(429, 'too many requests');
+}
 
 /**
  * 회원가입, 로그인(성공 시 액세스 토큰 발급). 결과는 HTTP 200 + 응답의 error (0 = 성공). 비밀번호는 로그에 남기지 않는다.
@@ -38,26 +39,30 @@ export async function authRoutes(app: FastifyInstance, { rateLimits }: { rateLim
   const loginPerId = new FixedWindowLimiter(rateLimits.loginPerId);
   const registerPerIp = new FixedWindowLimiter(rateLimits.registerPerIp);
 
-  app.post('/register', async (req, reply) => {
-    if (!registerPerIp.hit(req.ip)) return tooMany(reply);
-    const { id, password } = decodeBody(RegisterRequestSchema, req.body);
-    const result = await registerUser(id, password);
-    req.log.info({ id, result }, 'register');
-    return sendProto(reply, RegisterResponseSchema, { error: REGISTER_ERRORS[result] });
-  });
+  // IP 제한은 본문을 디코딩하기 전에 건다
+  const perIp = (limiter: FixedWindowLimiter) => async (req: { ip: string }) => limit(limiter, req.ip);
 
-  app.post('/login', async (req, reply) => {
-    if (!loginPerIp.hit(req.ip)) return tooMany(reply);
-    const { id, password } = decodeBody(LoginRequestSchema, req.body);
-    if (!loginPerId.hit(id)) {
-      req.log.warn({ id }, 'login rate limited');
-      return tooMany(reply);
-    }
-    const result = await loginUser(id, password);
-    req.log.info({ id, result }, 'login');
-    if (result !== 'ok') return sendProto(reply, LoginResponseSchema, { error: LOGIN_ERRORS[result] });
-    // 로그인할 때마다 새 토큰. 이 아이디의 이전 토큰은 무효가 된다. 토큰은 로그에 남기지 않는다
-    const { token, expiresAt } = await issueToken(id);
-    return sendProto(reply, LoginResponseSchema, { error: LoginError.UNSPECIFIED, accessToken: token, expiresAtMs: BigInt(expiresAt) });
-  });
+  protoRoute(
+    app,
+    { path: '/register', request: RegisterRequestSchema, response: RegisterResponseSchema, before: perIp(registerPerIp) },
+    async ({ id, password }, req) => {
+      const result = await registerUser(id, password);
+      req.log.info({ id, result }, 'register');
+      return { error: REGISTER_ERRORS[result] };
+    },
+  );
+
+  protoRoute(
+    app,
+    { path: '/login', request: LoginRequestSchema, response: LoginResponseSchema, before: perIp(loginPerIp) },
+    async ({ id, password }, req) => {
+      limit(loginPerId, id);
+      const result = await loginUser(id, password);
+      req.log.info({ id, result }, 'login');
+      if (result !== 'ok') return { error: LOGIN_ERRORS[result] };
+      // 로그인할 때마다 새 토큰. 이 아이디의 이전 토큰은 무효가 된다. 토큰은 로그에 남기지 않는다
+      const { token, expiresAt } = await issueToken(id);
+      return { error: LoginError.UNSPECIFIED, accessToken: token, expiresAtMs: BigInt(expiresAt) };
+    },
+  );
 }

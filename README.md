@@ -129,6 +129,7 @@ N3_project/             ← 공통 상위 폴더
   - 서버 없이: 저장소의 [docs/openapi.json](docs/openapi.json)을 <https://editor.swagger.io> 에서 **File > Import file**로 엽니다.
     API나 `.proto`를 바꾸면 `npm run docs:openapi`로 다시 만들어 같이 커밋합니다. 파일이 오래되면 `npm test`가 실패합니다.
 - 문서는 [src/http/openapi.ts](src/http/openapi.ts)에서 만듭니다. 메시지 스키마는 `.proto`에서 생성된 디스크립터로 자동으로 만들고, 경로별 상태 코드·설명만 직접 관리합니다. 라우트를 추가하면 여기도 추가해야 하며, 빠지면 `npm test`가 실패합니다.
+- 라우트는 `protoRoute(app, { path, request, response }, handler)`([src/http/protobuf.ts](src/http/protobuf.ts))로 등록합니다. 본문 디코딩·검사와 응답 인코딩은 여기서 하고, 핸들러는 디코딩된 요청을 받아 응답 값만 돌려줍니다. `response`가 없으면 204, 다른 상태로 끝내려면 `HttpError`(또는 `MatchError`)를 던집니다.
 - 본문이 protobuf 바이너리라서 Swagger UI 의 **Try it out 은 GET 만** 됩니다. POST 는 각 API 설명에 있는 바이너리(hex) 예시나 아래 명령을 저장소 루트에서 실행합니다.
 
 ```bash

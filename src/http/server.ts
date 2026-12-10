@@ -30,9 +30,11 @@ function baseApp(): FastifyInstance {
 
   registerProtobufParser(app);
 
-  app.setErrorHandler((err: FastifyError, _req, reply) => {
-    app.log.error(err);
+  app.setErrorHandler((err: FastifyError, req, reply) => {
     const isClientError = (err.statusCode ?? 500) < 500;
+    // 클라이언트 잘못(4xx, 빈도 제한 포함)은 한 줄로만 남긴다. 서버 오류만 스택까지
+    if (isClientError) req.log.warn({ statusCode: err.statusCode, reason: err.message }, 'request rejected');
+    else req.log.error(err);
     sendProto(
       reply,
       ErrorResponseSchema,

@@ -17,7 +17,7 @@ import { issueBattleTicket, parseSigningKey, type SigningKey } from '../../battl
 import { config } from '../../config/index.js';
 import * as rooms from '../../matchmaking/rooms.js';
 import { requireAuth } from '../auth-guard.js';
-import { decodeBody, sendProto } from '../protobuf.js';
+import { protoRoute } from '../protobuf.js';
 
 const toRoom = (r: rooms.Room): MessageInitShape<typeof RoomSchema> => ({
   roomId: r.roomId,
@@ -48,64 +48,56 @@ function player(req: FastifyRequest): string {
 export async function roomRoutes(app: FastifyInstance): Promise<void> {
   requireAuth(app);
 
-  app.get('/rooms', async (req, reply) => {
+  protoRoute(app, { method: 'get', path: '/rooms', response: RoomListSchema }, (_, req) => {
     player(req);
-    return sendProto(reply, RoomListSchema, { rooms: rooms.listRooms().map(toRoom) });
+    return { rooms: rooms.listRooms().map(toRoom) };
   });
 
   // 본문(CreateRoomRequest)은 없어도 된다: 제목 없는 방
-  app.post('/rooms/create', async (req, reply) => {
-    const { title } = req.body === undefined ? { title: '' } : decodeBody(CreateRoomRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.createRoom(player(req), title)));
-  });
+  protoRoute(app, { path: '/rooms/create', request: CreateRoomRequestSchema, requestOptional: true, response: RoomSchema }, ({ title }, req) =>
+    toRoom(rooms.createRoom(player(req), title)),
+  );
 
-  app.post('/rooms/join', async (req, reply) => {
-    const { roomId } = decodeBody(JoinRoomRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.joinRoom(player(req), roomId)));
-  });
+  protoRoute(app, { path: '/rooms/join', request: JoinRoomRequestSchema, response: RoomSchema }, ({ roomId }, req) =>
+    toRoom(rooms.joinRoom(player(req), roomId)),
+  );
 
-  app.post('/rooms/ready', async (req, reply) => {
-    const { ready } = decodeBody(SetReadyRequestSchema, req.body);
-    return sendProto(reply, RoomSchema, toRoom(rooms.setReady(player(req), ready)));
-  });
+  protoRoute(app, { path: '/rooms/ready', request: SetReadyRequestSchema, response: RoomSchema }, ({ ready }, req) =>
+    toRoom(rooms.setReady(player(req), ready)),
+  );
 
-  app.post('/rooms/start', async (req, reply) => {
+  protoRoute(app, { path: '/rooms/start', response: RoomSchema }, async (_, req) => {
     const room = rooms.startRoom(player(req));
     // 저장에 실패하면 500. 방은 메모리에서 시작된 상태이므로 방장이 다시 요청하면 같은 방으로 다시 저장한다
     await rooms.persistStartedRoom(room);
-    return sendProto(reply, RoomSchema, toRoom(room));
+    return toRoom(room);
   });
 
-  app.post('/rooms/mine', async (req, reply) => {
-    return sendProto(reply, RoomSchema, toRoom(rooms.getMyRoom(player(req))));
-  });
+  protoRoute(app, { path: '/rooms/mine', response: RoomSchema }, (_, req) => toRoom(rooms.getMyRoom(player(req))));
 
-  app.post('/rooms/leave', async (req, reply) => {
+  protoRoute(app, { path: '/rooms/leave' }, (_, req) => {
     rooms.leaveRoom(player(req));
-    return reply.code(204).send();
   });
 
   // 전투 서버 입장권. 접속(재접속 포함)할 때마다 새로 받는다
-  app.post('/rooms/battle-ticket', async (req, reply) => {
+  protoRoute(app, { path: '/rooms/battle-ticket', response: BattleTicketSchema }, (_, req) => {
     const playerId = player(req);
     const room = rooms.getMyRoom(playerId);
     if (room.state !== 'started') throw new rooms.MatchError(409, 'room is not started');
-    return sendProto(reply, BattleTicketSchema, issueBattleTicket(ticketKey(), room.roomId, playerId));
+    return issueBattleTicket(ticketKey(), room.roomId, playerId);
   });
 
-  app.post('/invites', async (req, reply) => {
-    const { targetId } = decodeBody(InviteRequestSchema, req.body);
-    return sendProto(reply, InviteSchema, toInvite(rooms.sendInvite(player(req), targetId)));
-  });
+  protoRoute(app, { path: '/invites', request: InviteRequestSchema, response: InviteSchema }, ({ targetId }, req) =>
+    toInvite(rooms.sendInvite(player(req), targetId)),
+  );
 
-  app.post('/invites/list', async (req, reply) => {
-    return sendProto(reply, InviteListSchema, { invites: rooms.listInvites(player(req)).map(toInvite) });
-  });
+  protoRoute(app, { path: '/invites/list', response: InviteListSchema }, (_, req) => ({
+    invites: rooms.listInvites(player(req)).map(toInvite),
+  }));
 
-  app.post('/invites/accept', async (req, reply) => {
-    const { inviteId } = decodeBody(AcceptInviteRequestSchema, req.body);
+  protoRoute(app, { path: '/invites/accept', request: AcceptInviteRequestSchema, response: RoomSchema }, async ({ inviteId }, req) => {
     const room = rooms.acceptInvite(player(req), inviteId);
     await rooms.persistStartedRoom(room);
-    return sendProto(reply, RoomSchema, toRoom(room));
+    return toRoom(room);
   });
 }

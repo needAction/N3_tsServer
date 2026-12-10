@@ -5,7 +5,7 @@ import { ErrorCode, ErrorResponseSchema } from '../../generated/n3/v1/common_pb.
 import { BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../../generated/n3/v1/internal_pb.js';
 import { saveBattleResult } from '../../matchmaking/battleResults.js';
 import { getStartedRoom } from '../../matchmaking/rooms.js';
-import { decodeBody, sendProto } from '../protobuf.js';
+import { protoRoute, sendProto } from '../protobuf.js';
 
 function isValidKey(key: unknown): boolean {
   if (!config.internalApiKey || typeof key !== 'string') return false;
@@ -23,20 +23,17 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // 전투 시작 시: 참가자 명단과 맵 정보 조회
-  app.post('/battles/setup', async (req, reply) => {
-    const { roomId } = decodeBody(BattleSetupRequestSchema, req.body);
+  protoRoute(app, { path: '/battles/setup', request: BattleSetupRequestSchema, response: BattleSetupSchema }, ({ roomId }) => {
     const room = getStartedRoom(roomId);
-    return sendProto(reply, BattleSetupSchema, {
+    return {
       roomId: room.roomId,
       playerIds: room.playerIds,
       map: room.map, // 맵의 유일한 전달 경로. 클라이언트에는 전투 서버가 Mirror 로 보낸다
-    });
+    };
   });
 
   // 전투 종료 시: 결과 보고
-  app.post('/battles/result', async (req, reply) => {
-    const { roomId, winnerIds } = decodeBody(BattleResultSchema, req.body);
+  protoRoute(app, { path: '/battles/result', request: BattleResultSchema }, async ({ roomId, winnerIds }) => {
     await saveBattleResult(roomId, winnerIds);
-    return reply.code(204).send();
   });
 }
