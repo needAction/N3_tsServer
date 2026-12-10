@@ -1,6 +1,21 @@
 import 'dotenv/config';
 import { fileURLToPath } from 'node:url';
 
+/**
+ * TRUST_PROXY: 공개 API 앞에 있는 프록시(로드밸런서·Nginx 등)를 믿고 X-Forwarded-For 의 접속자 IP 를 쓸지.
+ * - 비움 / false: 믿지 않음 (기본). 프록시 없이 바로 받을 때
+ * - 프록시 IP·대역 목록 "10.0.0.5,10.0.1.0/24": 이 주소에서 온 요청만 헤더를 믿음 (권장)
+ * - 숫자 "1": 바로 앞 프록시 단계 수만큼 믿음 (프록시 주소가 자주 바뀌는 관리형 로드밸런서)
+ * true 는 받지 않는다: 아무나 헤더로 IP 를 속여 로그·IP 빈도 제한을 피할 수 있다.
+ */
+export function parseTrustProxy(value: string | undefined): false | number | string[] {
+  const v = (value ?? '').trim();
+  if (!v || v === 'false') return false;
+  if (v === 'true') throw new Error('TRUST_PROXY=true 는 쓸 수 없습니다. 프록시 IP·대역 목록이나 프록시 단계 수(숫자)를 넣으세요');
+  if (/^\d+$/.test(v)) return Number(v);
+  return v.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   // 내부 API(전투 서버 전용) 포트와 주소. 기본은 이 PC 에서만 접속 가능. Docker 에서는 0.0.0.0 (포트는 publish 하지 않음)
@@ -16,4 +31,6 @@ export const config = {
   contentDir: process.env.CONTENT_DIR ?? fileURLToPath(new URL('../../content/', import.meta.url)),
   // API 문서(/docs). 기본값: 개발에서는 켜고 NODE_ENV=production 에서는 끈다. DOCS_ENABLED=true/false 로 덮어쓴다.
   docsEnabled: process.env.DOCS_ENABLED ? process.env.DOCS_ENABLED === 'true' : process.env.NODE_ENV !== 'production',
+  // 공개 API 앞 프록시 신뢰 (위 parseTrustProxy). 내부 API 서버에는 적용하지 않는다
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
 };

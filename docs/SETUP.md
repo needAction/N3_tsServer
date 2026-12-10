@@ -206,6 +206,7 @@ docker compose -f docker-compose.battle.prod.yml --env-file .env.battle up -d
 | `INTERNAL_API_KEY` | 전체 | 없음 (Docker 필수) | 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API가 모두 거부됨 |
 | `INTERNAL_PORT` | 전체 | `3001` | 내부 API 포트. 공개 포트(`PORT`)와 따로 열림 |
 | `INTERNAL_HOST` | 전체 | `127.0.0.1` (Docker는 compose가 `0.0.0.0`, 포트는 publish 안 함) | 내부 API를 열 주소 |
+| `TRUST_PROXY` | 클라우드 | 비움 (믿지 않음) | 공개 API 앞 로드밸런서·프록시를 믿고 `X-Forwarded-For`의 접속자 IP를 쓸지. 프록시 IP·대역 목록(`10.0.0.5,10.0.1.0/24`) 또는 프록시 단계 수(`1`). 로그의 IP와 IP별 로그인 제한에 쓰임. 프록시 없이 받으면 비워 둠. `true`는 IP 위조가 가능해 서버가 시작하지 않음 |
 | `INTERNAL_BIND` | 클라우드 | `127.0.0.1` | 메인 서버 VM에서 내부 API를 열 호스트 주소. 전투 서버가 다른 VM일 때만 사설 IP로 |
 | `BATTLE_TICKET_SIGNING_KEY` | 전체 | 없음 (필수) | 전투 입장권 서명 비밀키 `<key_id>:<base64>`. `npm run keys:battle-ticket`으로 만듦. 메인 서버에만 둠 |
 | `BATTLE_TICKET_PUBLIC_KEYS` | 전투 서버 | 없음 (필수) | 위 비밀키의 공개키. compose가 전투 서버에 넘김. 비밀 아님 |

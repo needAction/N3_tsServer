@@ -16,6 +16,8 @@ export interface ServerOptions {
   docs?: boolean;
   /** 로그인·가입 빈도 제한. 기본값 DEFAULT_AUTH_RATE_LIMITS (테스트에서 바꿈) */
   authRateLimits?: AuthRateLimits;
+  /** 앞단 프록시 신뢰 (X-Forwarded-For). 기본값 config.trustProxy */
+  trustProxy?: false | number | string[];
 }
 
 const STATUS_CODES: Record<number, ErrorCode> = {
@@ -25,8 +27,10 @@ const STATUS_CODES: Record<number, ErrorCode> = {
 };
 
 /** 두 서버가 함께 쓰는 기본 설정: protobuf 본문, 오류 응답 */
-function baseApp(): FastifyInstance {
-  const app = Fastify({ logger: true, bodyLimit: BODY_LIMIT_BYTES });
+function baseApp(trustProxy: false | number | string[] = false): FastifyInstance {
+  // 숫자는 "가까운 프록시 n단계까지 믿음" (Fastify 타입에 숫자가 없어 함수로 넘긴다)
+  const trust = typeof trustProxy === 'number' ? (_address: string, hop: number) => hop < trustProxy : trustProxy;
+  const app = Fastify({ logger: true, bodyLimit: BODY_LIMIT_BYTES, trustProxy: trust });
 
   registerProtobufParser(app);
 
@@ -54,8 +58,12 @@ function baseApp(): FastifyInstance {
 }
 
 /** 클라이언트용 공개 API (PORT). 내부 API 는 여기 없다: 공개 포트로 /internal/* 를 부르면 404 */
-export function buildServer({ docs = config.docsEnabled, authRateLimits = DEFAULT_AUTH_RATE_LIMITS }: ServerOptions = {}): FastifyInstance {
-  const app = baseApp();
+export function buildServer({
+  docs = config.docsEnabled,
+  authRateLimits = DEFAULT_AUTH_RATE_LIMITS,
+  trustProxy = config.trustProxy,
+}: ServerOptions = {}): FastifyInstance {
+  const app = baseApp(trustProxy);
 
   if (docs) {
     // 라우트 스키마로 문서를 만들지 않는다: 본문이 protobuf 바이너리라 JSON Schema 검증을 붙이면 기존 계약이 깨진다.

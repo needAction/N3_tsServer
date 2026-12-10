@@ -20,6 +20,7 @@ services:
       MONGO_DB: ${MONGO_DB:-n3}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}
       BATTLE_TICKET_SIGNING_KEY: ${BATTLE_TICKET_SIGNING_KEY:?}   # 전투 입장권 서명 비밀키. 메인 서버에만
+      TRUST_PROXY: ${TRUST_PROXY:-}   # 앞에 로드밸런서·프록시가 있을 때만 (docs/SETUP.md 6장)
     depends_on:
       mongo:
         condition: service_healthy

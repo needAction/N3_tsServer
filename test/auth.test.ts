@@ -10,6 +10,7 @@ process.env.INTERNAL_API_KEY = 'test-internal-key';
 
 const { connectMongo, closeMongo, getDb } = await import('../src/db/mongo.js');
 const { buildServer } = await import('../src/http/server.js');
+const { parseTrustProxy } = await import('../src/config/index.js');
 const { usersCollection } = await import('../src/session/users.js');
 const { hashPassword, verifyPassword } = await import('../src/session/password.js');
 const tokens = await import('../src/session/tokens.js');
@@ -217,10 +218,65 @@ describe('요청 빈도 제한·본문 검사', () => {
     assert.equal((await send('/auth/register', body(), '10.0.0.3')).statusCode, 200);
   });
 
+  test('프록시를 믿지 않으면(기본) X-Forwarded-For 로 IP 를 바꿔도 같은 IP 로 센다', async () => {
+    const body = () => Buffer.from(toBinary(RegisterRequestSchema, create(RegisterRequestSchema, { id: newId(), password: 'password123' })));
+    const spoof = (fake: string) =>
+      tight.inject({ method: 'POST', url: '/auth/register', remoteAddress: '10.0.0.7', headers: { 'content-type': 'application/x-protobuf', 'x-forwarded-for': fake }, payload: body() });
+    assert.equal((await spoof('1.1.1.1')).statusCode, 200);
+    assert.equal((await spoof('2.2.2.2')).statusCode, 200);
+    assert.equal((await spoof('3.3.3.3')).statusCode, 429);
+  });
+
   test('protobuf 가 아닌 본문 400, 너무 긴 문자열 400, 8KB 넘는 본문 413', async () => {
     assert.equal((await send('/auth/login', Buffer.from([0xff, 0xff, 0xff]), '10.0.0.4')).statusCode, 400);
     const longId = Buffer.from(toBinary(LoginRequestSchema, create(LoginRequestSchema, { id: 'a'.repeat(300), password: 'x' })));
     assert.equal((await send('/auth/login', longId, '10.0.0.5')).statusCode, 400);
     assert.equal((await send('/auth/login', Buffer.alloc(9 * 1024, 0x0a), '10.0.0.6')).statusCode, 413);
+  });
+});
+
+describe('TRUST_PROXY (앞단 프록시 신뢰)', () => {
+  test('설정값 해석: 비움·false 는 끔, 숫자는 단계 수, 그 외는 IP·대역 목록, true 는 거부', () => {
+    assert.equal(parseTrustProxy(undefined), false);
+    assert.equal(parseTrustProxy(' false '), false);
+    assert.equal(parseTrustProxy('1'), 1);
+    assert.deepEqual(parseTrustProxy('10.0.0.5, 10.0.1.0/24'), ['10.0.0.5', '10.0.1.0/24']);
+    assert.throws(() => parseTrustProxy('true'), /TRUST_PROXY/);
+  });
+
+  test('믿는 프록시에서 온 요청만 X-Forwarded-For 의 IP 로 센다', async () => {
+    const proxied = buildServer({ docs: false, trustProxy: ['10.9.9.9'], authRateLimits: { loginPerIp: { limit: 1, windowMs: 60_000 }, loginPerId: { limit: 100, windowMs: 60_000 }, registerPerIp: { limit: 1, windowMs: 60_000 } } });
+    proxied.log.level = 'silent';
+    await proxied.ready();
+    try {
+      const body = () => Buffer.from(toBinary(RegisterRequestSchema, create(RegisterRequestSchema, { id: newId(), password: 'password123' })));
+      const via = (remoteAddress: string, client: string) =>
+        proxied.inject({ method: 'POST', url: '/auth/register', remoteAddress, headers: { 'content-type': 'application/x-protobuf', 'x-forwarded-for': client }, payload: body() });
+      // 프록시(10.9.9.9) 경유: 접속자마다 따로 센다
+      assert.equal((await via('10.9.9.9', '1.1.1.1')).statusCode, 200);
+      assert.equal((await via('10.9.9.9', '2.2.2.2')).statusCode, 200);
+      assert.equal((await via('10.9.9.9', '1.1.1.1')).statusCode, 429);
+      // 프록시가 아닌 곳에서 헤더를 붙여 보내면 헤더를 무시하고 실제 주소로 센다
+      assert.equal((await via('10.0.0.8', '3.3.3.3')).statusCode, 200);
+      assert.equal((await via('10.0.0.8', '4.4.4.4')).statusCode, 429);
+    } finally {
+      await proxied.close();
+    }
+  });
+
+  test('숫자(단계 수)면 바로 앞 프록시가 넘긴 IP 를 쓴다', async () => {
+    const hop = buildServer({ docs: false, trustProxy: 1, authRateLimits: { loginPerIp: { limit: 1, windowMs: 60_000 }, loginPerId: { limit: 100, windowMs: 60_000 }, registerPerIp: { limit: 1, windowMs: 60_000 } } });
+    hop.log.level = 'silent';
+    await hop.ready();
+    try {
+      const body = () => Buffer.from(toBinary(RegisterRequestSchema, create(RegisterRequestSchema, { id: newId(), password: 'password123' })));
+      const via = (client: string) =>
+        hop.inject({ method: 'POST', url: '/auth/register', remoteAddress: '10.9.9.10', headers: { 'content-type': 'application/x-protobuf', 'x-forwarded-for': client }, payload: body() });
+      assert.equal((await via('5.5.5.5')).statusCode, 200);
+      assert.equal((await via('6.6.6.6')).statusCode, 200);
+      assert.equal((await via('5.5.5.5')).statusCode, 429);
+    } finally {
+      await hop.close();
+    }
   });
 });
