@@ -23,6 +23,9 @@ services:
       # 방 시작 시 전투 정보를 밀어 넣을 전투 서버 내부 주소. 같은 VM 이면 기본값, 다른 VM 이면 http://<전투 VM 사설 IP>:7780
       BATTLE_SERVER_URL: ${BATTLE_SERVER_URL:-http://battle:7780}
       TRUST_PROXY: ${TRUST_PROXY:-}   # 앞에 로드밸런서·프록시가 있을 때만 (docs/SETUP.md 6장)
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-3}
+    volumes:
+      - main-logs:/app/logs   # 로그 파일 main-YYYY-MM-DD.log (한국 날짜). 3일 지난 파일은 서버가 지운다
     depends_on:
       mongo:
         condition: service_healthy
@@ -51,3 +54,4 @@ services:
 
 volumes:
   mongo-data:
+  main-logs:

@@ -19,6 +19,7 @@ N3_project/             ← 공통 상위 폴더
 - 프로젝트 전체 구조 그림은 [N3 전체 구조](docs/ARCHITECTURE.md)를 봅니다.
 - 코드 경계, 접속 설정, 연결 흐름은 [전투 서버·클라이언트 설계](docs/BATTLE_SERVER_DESIGN.md)를 봅니다.
 - 방 시작 때 맵·시드·참가자를 전투 서버로 보내는 방식과 이유, 테스트 방법은 [맵 데이터 전투 서버 전달](docs/BATTLE_SETUP_PUSH.md)을 봅니다.
+- 실제 클라이언트로 확인한 결과, 성공·실패 로그, 로그 시간(KST)·3일 보관은 [전투 정보 전달 확인·로그](docs/BATTLE_SETUP_E2E_AND_LOGS.md)를 봅니다.
 - Protobuf 공용 정의는 지금은 이 저장소 `proto/`에 있습니다. 필요해지면 별도 저장소 `N3_Protocol`로 분리합니다.
 
 세 프로그램은 **각각 독립적으로** 실행되고, 정해진 API로만 통신합니다.

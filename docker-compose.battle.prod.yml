@@ -22,9 +22,15 @@ services:
       BATTLE_PORT: 7777
       BATTLE_SETUP_PORT: 7780
       BATTLE_ROOM_WARN: ${BATTLE_ROOM_WARN:-10}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-3}
+    volumes:
+      - battle-logs:/app/logs   # 로그 파일 battle-YYYY-MM-DD.log (한국 날짜). 3일 지난 파일은 서버가 지운다
     restart: always
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  battle-logs:

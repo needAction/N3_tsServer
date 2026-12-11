@@ -5,6 +5,8 @@ import { config } from '../config/index.js';
 import { ErrorCode, ErrorResponseSchema } from '../generated/n3/v1/common_pb.js';
 import { buildOpenApiDocument, DOCS_PREFIX } from './openapi.js';
 import { BODY_LIMIT_BYTES, registerProtobufParser, sendProto } from './protobuf.js';
+import { loggerStream } from '../log/files.js';
+import { kstTimestamp } from '../log/time.js';
 import { DEFAULT_AUTH_RATE_LIMITS, type AuthRateLimits } from './rateLimit.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
@@ -31,7 +33,8 @@ const STATUS_CODES: Record<number, ErrorCode> = {
 function baseApp(trustProxy: false | number | string[] = false): FastifyInstance {
   // 숫자는 "가까운 프록시 n단계까지 믿음" (Fastify 타입에 숫자가 없어 함수로 넘긴다)
   const trust = typeof trustProxy === 'number' ? (_address: string, hop: number) => hop < trustProxy : trustProxy;
-  const app = Fastify({ logger: true, bodyLimit: BODY_LIMIT_BYTES, trustProxy: trust });
+  // 로그 time 은 한국 시간 문자열 (예: 2026-12-11T17:05:01.123+09:00)
+  const app = Fastify({ logger: { timestamp: kstTimestamp, stream: loggerStream }, bodyLimit: BODY_LIMIT_BYTES, trustProxy: trust });
 
   registerProtobufParser(app);
 

@@ -1,4 +1,6 @@
 import { parseSigningKey } from './battle/tickets.js';
+import { startLogFiles } from './log/files.js';
+import { stampConsole } from './log/time.js';
 import { config } from './config/index.js';
 import { loadContent, setContent } from './content/store.js';
 import { connectMongo, closeMongo } from './db/mongo.js';
@@ -9,6 +11,14 @@ import { ensureSessionIndexes, mongoTokenStore, setTokenStore } from './session/
 import { ensureStartedRoomIndexes, mongoStartedRoomStore, restoreStartedRooms } from './matchmaking/startedRooms.js';
 
 async function main() {
+  // console 로그에도 한국 시간을 붙인다 (Fastify 로그는 server.ts 에서)
+  stampConsole();
+  // 로그 파일: 날짜별로 남기고 보관 기간(기본 3일)이 지나면 지운다
+  if (config.logDir) {
+    startLogFiles(config.logDir, 'main', config.logRetentionDays);
+    console.log(`[log] 로그 파일: ${config.logDir}/main-YYYY-MM-DD.log (한국 날짜), ${config.logRetentionDays}일 보관`);
+  }
+
   // 전투 입장권 서명 키를 먼저 확인한다. 없거나 형식이 틀리면 종료
   parseSigningKey(config.battleTicketSigningKey);
 

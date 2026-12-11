@@ -36,4 +36,8 @@ export const config = {
   docsEnabled: process.env.DOCS_ENABLED ? process.env.DOCS_ENABLED === 'true' : process.env.NODE_ENV !== 'production',
   // 공개 API 앞 프록시 신뢰 (위 parseTrustProxy). 내부 API 서버에는 적용하지 않는다
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  // 로그 파일 폴더 (날짜별 main-YYYY-MM-DD.log, 한국 날짜). 비우면 파일에 쓰지 않는다. Docker 에서는 /app/logs (볼륨)
+  logDir: (process.env.LOG_DIR ?? 'logs').trim(),
+  // 로그 파일 보관 일수. 지난 파일은 시작 시와 1시간마다 지운다
+  logRetentionDays: Math.max(1, Number(process.env.LOG_RETENTION_DAYS ?? 3) || 3),
 };

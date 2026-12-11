@@ -96,16 +96,26 @@ export function httpBattleSetupPusher(options: HttpPusherOptions): BattleSetupPu
   return {
     async push(setup) {
       const body = toBinary(BattleSetupSchema, create(BattleSetupSchema, setup));
-      const ctx = { roomId: setup.roomId, roomNo: setup.roomNo, bytes: body.length };
+      const ctx = {
+        roomId: setup.roomId,
+        roomNo: setup.roomNo,
+        players: setup.playerIds.join(','),
+        bytes: body.length,
+        mapSha256: Buffer.from(setup.mapSha256).toString('hex').slice(0, 16),
+      };
       for (let attempt = 0; ; attempt++) {
         try {
           await once(setup, body);
-          log.info({ ...ctx, attempts: attempt + 1 }, 'battle setup pushed');
+          log.info({ ...ctx, attempts: attempt + 1 }, 'battle setup pushed: 전투 서버 확인(ack) 완료, 방 STARTED');
           return;
         } catch (err) {
           if (!(err instanceof BattlePushError)) throw err;
           const last = !err.retryable || attempt >= delays.length;
-          (last ? log.error : log.warn).call(log, { ...ctx, attempt: attempt + 1, reason: err.reason, retry: !last }, 'battle setup push failed');
+          (last ? log.error : log.warn).call(
+            log,
+            { ...ctx, attempt: attempt + 1, reason: err.reason, retry: !last },
+            last ? 'battle setup push failed: 포기, 방을 WAITING 으로 되돌리고 503' : 'battle setup push failed: 다시 시도',
+          );
           if (last) throw err;
           await new Promise((r) => setTimeout(r, delays[attempt]));
         }
