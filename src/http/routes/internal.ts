@@ -4,7 +4,7 @@ import { config } from '../../config/index.js';
 import { ErrorCode, ErrorResponseSchema } from '../../generated/n3/v1/common_pb.js';
 import { BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../../generated/n3/v1/internal_pb.js';
 import { saveBattleResult } from '../../matchmaking/battleResults.js';
-import { getStartedRoom } from '../../matchmaking/rooms.js';
+import { getStartedRoom, toBattleSetup } from '../../matchmaking/rooms.js';
 import { protoRoute, sendProto } from '../protobuf.js';
 
 function isValidKey(key: unknown): boolean {
@@ -24,15 +24,10 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  // 전투 시작 시: 참가자 명단과 맵 정보 조회
-  protoRoute(app, { path: '/battles/setup', request: BattleSetupRequestSchema, response: BattleSetupSchema }, ({ roomId }) => {
-    const room = getStartedRoom(roomId);
-    return {
-      roomId: room.roomId,
-      playerIds: room.playerIds,
-      map: room.map, // 맵의 유일한 전달 경로. 클라이언트에는 전투 서버가 Mirror 로 보낸다
-    };
-  });
+  // 예비 경로: 전투 서버가 밀어 넣기를 받지 못한 방(전투 서버 재시작 등)의 전투 정보를 가져간다. 밀어 넣기와 같은 내용
+  protoRoute(app, { path: '/battles/setup', request: BattleSetupRequestSchema, response: BattleSetupSchema }, ({ roomId }) =>
+    toBattleSetup(getStartedRoom(roomId)),
+  );
 
   // 전투 종료 시: 결과 보고
   protoRoute(app, { path: '/battles/result', request: BattleResultSchema }, async ({ roomId, winnerIds }) => {

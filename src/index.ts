@@ -3,7 +3,8 @@ import { config } from './config/index.js';
 import { loadContent, setContent } from './content/store.js';
 import { connectMongo, closeMongo } from './db/mongo.js';
 import { buildInternalServer, buildServer } from './http/server.js';
-import { setStartedRoomStore } from './matchmaking/rooms.js';
+import { httpBattleSetupPusher } from './battle/setupPush.js';
+import { setBattleSetupPusher, setStartedRoomStore } from './matchmaking/rooms.js';
 import { ensureSessionIndexes, mongoTokenStore, setTokenStore } from './session/tokens.js';
 import { ensureStartedRoomIndexes, mongoStartedRoomStore, restoreStartedRooms } from './matchmaking/startedRooms.js';
 
@@ -33,6 +34,14 @@ async function main() {
   const internal = buildInternalServer();
   await internal.listen({ host: config.internalHost, port: config.internalPort });
   app.log.info(`restored ${restored} started room(s)`);
+
+  // 방 시작 시 전투 서버로 전투 정보를 밀어 넣는다. 주소가 없으면 전투 서버가 가져가는 예비 경로만 쓴다
+  if (config.battleServerUrl) {
+    setBattleSetupPusher(httpBattleSetupPusher({ url: config.battleServerUrl, internalApiKey: config.internalApiKey, log: app.log }));
+    app.log.info(`battle setup push -> ${config.battleServerUrl}`);
+  } else {
+    app.log.warn('BATTLE_SERVER_URL is empty: battle setup is not pushed (battle server pulls it on first join)');
+  }
 
   // 종료는 한 번만 진행한다 (Ctrl+C 연타, docker stop 뒤 추가 신호 등).
   let shuttingDown = false;

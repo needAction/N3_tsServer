@@ -6,7 +6,8 @@ export interface BattleResultDoc {
   _id: string; // roomId. 같은 방의 결과는 한 건만 저장된다 (동시 보고도 _id 중복으로 막힘)
   playerIds: string[];
   winnerIds: string[]; // 비어 있으면 무승부
-  seed: number; // 맵 생성에 쓴 시드 (버그 재현 시 같은 맵을 다시 만들 수 있도록 보관)
+  seed: number; // 맵 선택·전투 무작위 요소에 쓴 시드 (버그 재현 시 같은 판을 다시 만들 수 있도록 보관)
+  mapId: string;
   startedAt: Date;
   finishedAt: Date;
 }
@@ -48,6 +49,7 @@ export async function saveBattleResult(
       playerIds: room.playerIds,
       winnerIds,
       seed: room.seed,
+      mapId: room.map?.mapId ?? '',
       startedAt: new Date(room.startedAt),
       finishedAt: new Date(),
     });

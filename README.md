@@ -34,23 +34,25 @@ N3_project/             ← 공통 상위 폴더
  클라이언트               N3_Server                전투 서버                 MongoDB
      │ ① 방 만들기·입장·준비 ▶│                          │                       │
      │◀ ② Room(state, can_start)                        │                       │
-     │ ③ 방장 /rooms/start ─▶│ 시드 생성 → 맵 생성 (1회) │                       │
-     │◀ ④ Room: STARTED (맵 없음)                        │                       │
-     │ ⑤ room_id 로 접속 (Mirror) ─────────────────────▶│                       │
-     │                        │◀ ⑥ /internal/battles/setup                       │
-     │                        │ ⑦ 참가자 명단 + 맵 ────▶│  ← 맵이 서버를 나가는 유일한 길
-     │◀──────────────────────── ⑧ 맵 + 전투 상태 (Mirror)│                       │
+     │ ③ 방장 /rooms/start ─▶│ 시드 생성 → 맵 선택 (1회) │                       │
+     │                        │ ④ BattleSetup 밀어 넣기 ▶│ POST /battles/setup    │
+     │                        │   (참가자·방 번호·시드·   │ sha256 확인 → 방 준비  │
+     │                        │    맵 바이트 + sha256)    │                       │
+     │                        │◀ ⑤ BattleSetupAck(같은 sha256)                    │
+     │◀ ⑥ Room: STARTED (맵 없음)   ※ ack 가 맞을 때만. 실패하면 503, 방은 WAITING│
+     │ ⑦ 입장권 받아 접속 (Mirror) ────────────────────▶│                       │
+     │◀──────────────────────── ⑧ 맵(같은 바이트+sha256) + 전투 상태 (Mirror)    │
      │                        │                 전투 계산·동기화                  │
      │                        │◀ ⑨ /internal/battles/result                      │
      │                        │ ⑩ 결과 저장 ──────────────────────────────────▶│
 ```
 
-1. **시드는 메인 서버 안에서 맵 생성에만 쓴다.** 방이 시작될 때 한 번 만들고, 클라이언트에도 전투 서버에도 주지 않는다.
-2. **맵은 메인 서버가 한 번만 생성하고, 전투 서버를 거쳐서만 클라이언트에 간다.** 메인 서버 → 전투 서버(`BattleSetup.map`) → 클라이언트(Mirror) 한 경로뿐이다. 클라이언트용 `Room`에는 맵이 없다.
-   - 전투 서버가 맵의 권한자이므로, 숨겨야 하는 정보(함정, 스폰 위치, 시야 밖 지형 등)는 보내지 않거나 필요할 때 보낼 수 있다.
-   - 아무도 시드로 맵을 다시 만들지 않는다 (언어(C#/TS)마다 난수 구현이 달라 맵이 어긋날 수 있음).
-3. **전투 계산은 전투 동기화 서버만 한다.** 전투 중 난수도 전투 서버가 자체적으로 만든다. 결과를 동기화하므로 다른 쪽과 난수를 맞출 필요가 없다. 클라이언트는 입력을 보내고 상태를 받아 그린다.
-4. **서버 사이 통신은 내부 API로만 한다.** 전투 서버가 필요할 때 메인 서버를 호출하고(`x-internal-key` 인증), 메인 서버는 전투 서버의 주소나 상태를 몰라도 된다.
+1. **시드는 메인 서버가 방 시작 때 한 번 만들고 전투 서버에만 준다.** 맵 선택에 쓰고, 전투 서버는 같은 시드로 판 안의 무작위 요소(스폰 종류 뽑기 등)를 정한다 (`BattleRoom.Random`). 클라이언트에는 주지 않는다.
+2. **맵은 메인 서버가 한 번만 고르고, 전투 서버를 거쳐서만 클라이언트에 간다.** 메인 서버 → 전투 서버(`BattleSetup.map_data`) → 클라이언트(`BattleStart.map_data`)로 **같은 바이트**가 가고, 받는 쪽마다 `sha256`으로 확인한다. 클라이언트용 `Room`에는 맵이 없다.
+   - 아무도 시드로 맵을 다시 만들지 않는다 (언어(C#/TS)마다 난수 구현이 달라 맵이 어긋날 수 있음). 맵은 항상 바이트로 전달한다.
+3. **전투 계산은 전투 동기화 서버만 한다.** 결과를 동기화하므로 클라이언트와 난수를 맞출 필요가 없다. 클라이언트는 입력을 보내고 상태를 받아 그린다.
+4. **서버 사이 통신은 내부 API로만 한다** (`x-internal-key` 인증, 외부에 열지 않는 포트). 방 시작 때 메인 서버가 전투 서버(`BATTLE_SERVER_URL`, 기본 `http://battle:7780`)로 전투 정보를 밀어 넣고, 전투 서버는 결과를 메인 서버로 보고한다.
+   전투 서버가 모르는 방으로 입장이 오면(전투 서버 재시작 등) 메인 서버 `/internal/battles/setup`에서 같은 정보를 가져온다 (예비 경로).
 5. **최종 결과의 저장은 메인 서버가 한다.** 전투 서버는 결과를 보고만 하고 DB를 직접 다루지 않는다.
 
 ### 데이터 포맷: Protobuf 기반, JSON은 데이터 관리용
@@ -59,12 +61,12 @@ N3_project/             ← 공통 상위 폴더
 
 | 구분 | 포맷 | 예 |
 | --- | --- | --- |
-| 데이터 구조 정의 | **Protobuf** (`.proto`) | `MapInfo`, `Room`, `BattleSetup` 등 |
+| 데이터 구조 정의 | **Protobuf** (`.proto`) | `MapDefinition`, `Room`, `BattleSetup` 등 |
 | 통신 패킷 | **Protobuf 바이너리** | 클라이언트 ↔ 메인 서버 HTTP, 전투 서버 ↔ 메인 서버 내부 API |
 | 콘텐츠 작업·데이터 관리 | **JSON** (Protobuf 표준 JSON 매핑) | 맵 정보, 게임 데이터 테이블, 설정 파일, MongoDB 저장 |
 
 - JSON 데이터는 별도 타입을 따로 만들지 않고 `.proto` 메시지의 JSON 형태로 둡니다. 읽을 때는 그 메시지로 바로 바꿉니다 (TS: `@bufbuild/protobuf`의 `fromJson`/`toJson`, C#: `Google.Protobuf`의 `JsonParser`/`JsonFormatter`).
-- 예: 맵 정보는 `MapInfo`로 정의하고, 데이터 파일과 MongoDB에는 JSON으로 관리하며, 전투 서버로는 `BattleSetup.map` 바이너리로 보냅니다.
+- 예: 맵 정보는 `MapDefinition`으로 정의하고, 기획 파일(`content/n3.v1.MapDefinition/*.json`)은 JSON으로 관리하며, 전투 서버로는 `BattleSetup.map_data` 바이너리로 보냅니다.
 - 통신 본문을 JSON으로 보내지 않습니다.
 
 클라이언트와 서버 사이의 **모든 패킷은 Protobuf**를 사용합니다.
@@ -183,11 +185,11 @@ echo 'room_id: "ROOM_ID"' \
 
 | 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
 | --- | --- | --- | --- |
-| POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 시작된 방의 참가자 명단, 맵 정보 조회 (맵이 메인 서버를 나가는 유일한 경로) |
+| POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 예비 경로: 밀어 넣기를 받지 못한 방의 전투 정보 다시 받기 (밀어 넣기와 같은 내용) |
 | POST | `/internal/battles/result` | `BattleResult` → 204 | 전투 결과 보고. MongoDB `battle_results`에 저장하고 방을 정리 |
 
-- 호출 순서는 위 [서버 구조의 핵심](#서버-구조의-핵심) 그림의 ④, ⑥입니다.
-- 맵 생성에 쓴 시드는 `battle_results`에만 저장됩니다 (버그 재현 시 같은 맵을 다시 만들기 위함).
+- 반대 방향(메인 서버 → 전투 서버)은 전투 서버의 `POST /battles/setup`(`BattleSetup` → `BattleSetupAck`)입니다. 응답별 처리는 `src/battle/setupPush.ts` 주석과 docs/BATTLE_SERVER_DESIGN.md 5.2.
+- 시드와 맵 ID는 `battle_results`에도 저장됩니다 (버그 재현 시 같은 판을 다시 만들기 위함).
 - 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다.
 - 결과는 방마다 한 건만 저장됩니다(`_id` = `room_id`). 이미 저장된 방에 **같은 결과**(승자 집합이 같음, 순서 무관)를 다시 보내면 204, **다른 결과**를 보내면 409.
 - 시작된 방도 저장된 결과도 없으면 404.

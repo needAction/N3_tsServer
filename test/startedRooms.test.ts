@@ -69,14 +69,15 @@ const setup = (roomId: string) => call('/internal/battles/setup', BattleSetupReq
 const report = (roomId: string, winnerIds: string[]) => call('/internal/battles/result', BattleResultSchema, { roomId, winnerIds }, true);
 
 describe('started_rooms', () => {
-  test('방이 시작되면 저장된다 (만료 = 시작 + 1시간, 맵은 JSON)', async () => {
+  test('방이 시작되면 저장된다 (만료 = 시작 + 1시간, 맵은 보낸 바이트 그대로)', async () => {
     const { roomId, a, b } = await startViaRoom();
     const doc = await startedRoomsCollection().findOne({ _id: roomId });
     assert.ok(doc);
     assert.deepEqual(doc.playerIds, [a, b]);
     assert.equal(doc.hostId, a);
     assert.ok(doc.seed > 0);
-    assert.deepEqual(doc.map, {});
+    assert.ok(doc.roomNo > 0);
+    assert.equal(doc.mapData.length(), 0); // 이 테스트는 맵 콘텐츠를 읽지 않는다 (빈 맵)
     assert.equal(doc.expiresAt.getTime() - doc.startedAt.getTime(), rooms.BATTLE_TIMEOUT_MS);
   });
 

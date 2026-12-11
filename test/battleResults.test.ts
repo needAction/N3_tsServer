@@ -33,13 +33,13 @@ after(async () => {
 });
 
 /** 두 명이 들어간 시작된 방을 만든다 */
-function startRoom(): { roomId: string; a: string; b: string } {
+async function startRoom(): Promise<{ roomId: string; a: string; b: string }> {
   const a = `p-${randomUUID()}`;
   const b = `p-${randomUUID()}`;
   const room = rooms.createRoom(a);
   rooms.joinRoom(b, room.roomId);
   rooms.setReady(b, true);
-  rooms.startRoom(a);
+  await rooms.startRoom(a);
   assert.equal(room.state, 'started');
   return { roomId: room.roomId, a, b };
 }
@@ -59,7 +59,7 @@ function countResults(roomId: string): Promise<number> {
 
 describe('POST /internal/battles/result', () => {
   test('최초 보고: 검증 후 저장하고 204, 방은 정리된다', async () => {
-    const { roomId, a, b } = startRoom();
+    const { roomId, a, b } = await startRoom();
     const res = await report(roomId, [a]);
     assert.equal(res.statusCode, 204);
 
@@ -72,7 +72,7 @@ describe('POST /internal/battles/result', () => {
   });
 
   test('참가자가 아닌 승자는 400, 저장하지 않고 방을 남긴다', async () => {
-    const { roomId } = startRoom();
+    const { roomId } = await startRoom();
     const res = await report(roomId, ['stranger']);
     assert.equal(res.statusCode, 400);
     assert.equal(await countResults(roomId), 0);
@@ -80,7 +80,7 @@ describe('POST /internal/battles/result', () => {
   });
 
   test('동일 결과 재전송(응답 유실 가정): 204, 문서는 한 건', async () => {
-    const { roomId, a, b } = startRoom();
+    const { roomId, a, b } = await startRoom();
     assert.equal((await report(roomId, [a, b])).statusCode, 204);
     assert.equal((await report(roomId, [a, b])).statusCode, 204);
     assert.equal((await report(roomId, [b, a])).statusCode, 204); // 순서만 다른 같은 결과
@@ -88,13 +88,13 @@ describe('POST /internal/battles/result', () => {
   });
 
   test('무승부(빈 승자) 재전송도 204', async () => {
-    const { roomId } = startRoom();
+    const { roomId } = await startRoom();
     assert.equal((await report(roomId, [])).statusCode, 204);
     assert.equal((await report(roomId, [])).statusCode, 204);
   });
 
   test('다른 결과 재전송: 409, 저장된 결과는 바뀌지 않는다', async () => {
-    const { roomId, a, b } = startRoom();
+    const { roomId, a, b } = await startRoom();
     assert.equal((await report(roomId, [a])).statusCode, 204);
 
     for (const winners of [[b], [], [a, b]]) {
@@ -115,7 +115,7 @@ describe('POST /internal/battles/result', () => {
   });
 
   test('x-internal-key 가 틀리면 401, 저장하지 않는다', async () => {
-    const { roomId, a } = startRoom();
+    const { roomId, a } = await startRoom();
     const res = await report(roomId, [a], 'wrong-key');
     assert.equal(res.statusCode, 401);
     assert.equal(await countResults(roomId), 0);
@@ -123,7 +123,7 @@ describe('POST /internal/battles/result', () => {
   });
 
   test('동시 보고(같은 결과): 모두 204, 문서는 한 건', async () => {
-    const { roomId, a } = startRoom();
+    const { roomId, a } = await startRoom();
     const responses = await Promise.all(Array.from({ length: 8 }, () => report(roomId, [a])));
     assert.deepEqual(
       responses.map((r) => r.statusCode),
@@ -133,7 +133,7 @@ describe('POST /internal/battles/result', () => {
   });
 
   test('동시 보고(다른 결과): 하나만 저장되고 나머지는 409', async () => {
-    const { roomId, a, b } = startRoom();
+    const { roomId, a, b } = await startRoom();
     const [ra, rb] = await Promise.all([report(roomId, [a]), report(roomId, [b])]);
     assert.deepEqual([ra.statusCode, rb.statusCode].sort(), [204, 409]);
 
@@ -159,7 +159,7 @@ describe('saveBattleResult', () => {
   }
 
   test('두 요청이 모두 방 검증을 통과한 뒤 동시에 insert 해도 한 건만 저장 (중복 키 경로)', async () => {
-    const { roomId, a } = startRoom();
+    const { roomId, a } = await startRoom();
     // 두 호출 모두 첫 await(insertOne) 전에 방 조회를 마치므로 반드시 둘 다 insert 를 시도한다
     await Promise.all([saveBattleResult(roomId, [a]), saveBattleResult(roomId, [a])]);
     assert.equal(await countResults(roomId), 1);
@@ -167,7 +167,7 @@ describe('saveBattleResult', () => {
   });
 
   test('같은 조건에서 결과가 다르면 한쪽은 409', async () => {
-    const { roomId, a, b } = startRoom();
+    const { roomId, a, b } = await startRoom();
     const settled = await Promise.allSettled([saveBattleResult(roomId, [a]), saveBattleResult(roomId, [b])]);
     assert.equal(settled.filter((s) => s.status === 'fulfilled').length, 1);
     const rejected = settled.find((s) => s.status === 'rejected');
@@ -177,7 +177,7 @@ describe('saveBattleResult', () => {
   });
 
   test('저장 실패: 에러를 던지고 방을 남겨 재시도하면 저장된다', async () => {
-    const { roomId, a } = startRoom();
+    const { roomId, a } = await startRoom();
     const failing = withInsert(async () => {
       throw new Error('simulated mongo failure');
     });
@@ -190,7 +190,7 @@ describe('saveBattleResult', () => {
   });
 
   test('저장은 됐는데 확인 응답이 유실(드라이버 에러): 방이 남고, 재시도는 중복 키로 성공 처리', async () => {
-    const { roomId, a } = startRoom();
+    const { roomId, a } = await startRoom();
     const lostAck = withInsert(async (real, doc) => {
       await real.insertOne(doc);
       throw new Error('simulated network error after write');

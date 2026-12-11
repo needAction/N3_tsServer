@@ -20,6 +20,8 @@ services:
       MONGO_DB: ${MONGO_DB:-n3}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}
       BATTLE_TICKET_SIGNING_KEY: ${BATTLE_TICKET_SIGNING_KEY:?}   # 전투 입장권 서명 비밀키. 메인 서버에만
+      # 방 시작 시 전투 정보를 밀어 넣을 전투 서버 내부 주소. 같은 VM 이면 기본값, 다른 VM 이면 http://<전투 VM 사설 IP>:7780
+      BATTLE_SERVER_URL: ${BATTLE_SERVER_URL:-http://battle:7780}
       TRUST_PROXY: ${TRUST_PROXY:-}   # 앞에 로드밸런서·프록시가 있을 때만 (docs/SETUP.md 6장)
     depends_on:
       mongo:

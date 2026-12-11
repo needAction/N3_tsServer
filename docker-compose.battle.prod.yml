@@ -5,18 +5,22 @@
 #   같은 VM에 함께:  docker compose -f docker-compose.prod.yml -f docker-compose.battle.prod.yml --env-file .env.production up -d
 #                    (MAIN_SERVER_URL 을 비워 두면 같은 Docker 네트워크의 http://server:3001, 메인 서버 내부 API 포트)
 # 메인 서버에 의존(depends_on)하지 않는다: 전투 서버만 올리거나 교체해도 메인 서버를 건드리지 않게 하기 위함.
-# 메인 서버 호출은 플레이어가 입장할 때부터이고, 실패하면 전투 서버가 다시 시도한다.
+# 방 시작 때 메인 서버가 전투 정보를 밀어 넣는다(7780). 전투 서버가 내려가 있으면 방 시작이 503 이고, 다시 올라오면 바로 정상이다.
 services:
   battle:
     image: ${BATTLE_IMAGE:?BATTLE_IMAGE is required}
     container_name: n3-battle
     ports:
       - "7777:7777/udp"   # 클라이언트 cloud 접속 설정(cloud.json)의 battleServerPort와 같아야 함
+      # 메인 서버가 전투 정보를 밀어 넣는 내부 HTTP. 기본은 VM 자신에만 열림 (같은 VM 의 메인 서버는 Docker 네트워크로 부름).
+      # 메인 서버가 다른 VM 이면 BATTLE_SETUP_BIND 를 이 VM 의 사설망 주소로 (공용 IP 금지)
+      - "${BATTLE_SETUP_BIND:-127.0.0.1}:7780:7780"
     environment:
       MAIN_SERVER_URL: ${MAIN_SERVER_URL:-http://server:3001}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}   # 메인 서버와 같은 값
       BATTLE_TICKET_PUBLIC_KEYS: ${BATTLE_TICKET_PUBLIC_KEYS:?}   # 입장권 확인 공개키 (비밀키는 넣지 않음)
       BATTLE_PORT: 7777
+      BATTLE_SETUP_PORT: 7780
       BATTLE_ROOM_WARN: ${BATTLE_ROOM_WARN:-10}
     restart: always
     logging:

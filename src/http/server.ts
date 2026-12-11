@@ -24,6 +24,7 @@ const STATUS_CODES: Record<number, ErrorCode> = {
   401: ErrorCode.UNAUTHORIZED,
   404: ErrorCode.NOT_FOUND,
   429: ErrorCode.TOO_MANY_REQUESTS,
+  503: ErrorCode.BATTLE_SERVER_UNAVAILABLE,
 };
 
 /** 두 서버가 함께 쓰는 기본 설정: protobuf 본문, 오류 응답 */
@@ -35,19 +36,21 @@ function baseApp(trustProxy: false | number | string[] = false): FastifyInstance
   registerProtobufParser(app);
 
   app.setErrorHandler((err: FastifyError, req, reply) => {
-    const isClientError = (err.statusCode ?? 500) < 500;
+    const status = err.statusCode ?? 500;
+    // 503(전투 서버 전달 실패)은 원인이 정해진 실패라 그대로 알려 준다. 자세한 원인은 전달 시도 로그에 있다
+    const expected = status < 500 || status === 503;
     // 클라이언트 잘못(4xx, 빈도 제한 포함)은 누가(IP) 무엇을 했는지 한 줄로 남긴다. 서버 오류만 스택까지
-    if (isClientError)
-      req.log.warn({ ip: req.ip, method: req.method, url: req.url, statusCode: err.statusCode, reason: err.message }, 'request rejected');
+    if (expected)
+      req.log.warn({ ip: req.ip, method: req.method, url: req.url, statusCode: status, reason: err.message }, 'request rejected');
     else req.log.error(err);
     sendProto(
       reply,
       ErrorResponseSchema,
       {
-        code: !isClientError ? ErrorCode.INTERNAL : (STATUS_CODES[err.statusCode!] ?? ErrorCode.BAD_REQUEST),
-        message: isClientError ? err.message : 'internal error',
+        code: STATUS_CODES[status] ?? (expected ? ErrorCode.BAD_REQUEST : ErrorCode.INTERNAL),
+        message: expected ? err.message : 'internal error',
       },
-      err.statusCode ?? 500,
+      status,
     );
   });
 

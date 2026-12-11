@@ -1,9 +1,13 @@
-// 기획 맵 콘텐츠(content/n3.v1.MapDefinition)가 방 시작 → 내부 API(/internal/battles/setup)로 전투 서버에 그대로 가는지 확인한다.
+// 기획 맵 콘텐츠(content/n3.v1.MapDefinition)가 방 시작 → 전투 정보(BattleSetup)로 전투 서버에 그대로 가는지 확인한다.
+// 밀어 넣기와 예비 경로(/internal/battles/setup)는 같은 내용이라 여기서는 예비 경로로 확인한다.
 // 저장소의 실제 content/ 폴더를 읽는다 (DB 불필요). 콘텐츠가 바뀌면 기대값도 같이 바꾼다.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { create, fromBinary, toBinary, toJson, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 
 process.env.INTERNAL_API_KEY ??= 'test-internal-key';
 
@@ -42,7 +46,7 @@ async function post<T extends DescMessage>(url: string, schema: T, body: Message
   return res.rawPayload;
 }
 
-test('방 시작 시 콘텐츠 맵이 내부 API로 전투 서버에 전달된다', async () => {
+test('방 시작 시 콘텐츠 맵·시드·방 번호·참가자가 내부 API로 전투 서버에 전달되고, 맵 해시가 맞다', async () => {
   const maps = contentSet.list(MapDefinitionSchema);
   assert.ok(maps.length > 0, 'content/n3.v1.MapDefinition 에 맵이 없습니다');
 
@@ -57,17 +61,37 @@ test('방 시작 시 콘텐츠 맵이 내부 API로 전투 서버에 전달된�
     BattleSetupSchema,
     await post('/internal/battles/setup', BattleSetupRequestSchema, { roomId: room.roomId }, { 'x-internal-key': process.env.INTERNAL_API_KEY! }),
   );
-  const map = setup.map!;
+  assert.equal(setup.roomId, room.roomId);
+  assert.equal(setup.roomNo, room.roomNo);
+  assert.deepEqual(setup.playerIds, [host, guest]);
+  assert.ok(setup.seed > 0);
+  assert.ok(setup.startedAtMs > 0n);
+  // 받은 바이트로 다시 계산한 해시가 같아야 한다 (전투 서버가 하는 확인)
+  assert.ok(createHash('sha256').update(setup.mapData).digest().equals(Buffer.from(setup.mapSha256)), 'map_sha256 이 map_data 와 맞지 않습니다');
   // 콘텐츠 맵 중 하나가 바뀌지 않고 그대로 와야 한다
-  const source = maps.find((entry) => entry.message.map?.mapId === map.mapId)?.message.map;
+  const map = fromBinary(MapDefinitionSchema, setup.mapData);
+  const source = maps.find((entry) => entry.message.mapId === map.mapId)?.message;
   assert.ok(source, `알 수 없는 맵: ${map.mapId}`);
-  assert.equal(map.mapName, source.mapName);
-  assert.equal(map.waveCount, source.waveCount);
-  assert.equal(map.waves.length, source.waves.length);
-  assert.equal(map.mapChanges.length, source.mapChanges.length);
-  assert.equal(map.bgm?.list.length, source.bgm?.list.length);
-  assert.deepEqual(
-    map.waves.map((w) => w.monsters.map((m) => [m.monsterType, m.spawnCount, m.anchorName])),
-    source.waves.map((w) => w.monsters.map((m) => [m.monsterType, m.spawnCount, m.anchorName])),
-  );
+  // 보낸 바이트가 콘텐츠를 직렬화한 바이트와 같아야 한다 (float 필드는 직렬화 때 float32 로 반올림되므로 메시지끼리가 아니라 바이트로 비교)
+  assert.ok(Buffer.from(toBinary(MapDefinitionSchema, source)).equals(Buffer.from(setup.mapData)), '전달된 맵이 콘텐츠와 다릅니다');
+});
+
+test('기획 맵 JSON 의 값이 MapDefinition 으로 빠짐없이 읽힌다 (null·기본값 제외)', async () => {
+  for (const entry of contentSet.list(MapDefinitionSchema)) {
+    const raw = JSON.parse(await readFile(join(config.contentDir, 'n3.v1.MapDefinition', `${entry.name}.json`), 'utf8'));
+    const back = toJson(MapDefinitionSchema, entry.message);
+    const lost: string[] = [];
+    const walk = (a: unknown, b: unknown, path: string): void => {
+      if (a === null || a === false || a === 0 || a === '') return; // 미정·기본값은 생략된다
+      if (Array.isArray(a)) return a.forEach((x, i) => walk(x, (b as unknown[] | undefined)?.[i], `${path}[${i}]`));
+      if (typeof a === 'object') {
+        for (const [k, v] of Object.entries(a)) walk(v, (b as Record<string, unknown> | undefined)?.[k], `${path}.${k}`);
+        return;
+      }
+      const same = typeof a === 'number' ? typeof b === 'number' && Math.abs(a - b) < 1e-6 : a === b;
+      if (!same) lost.push(`${path}: ${String(a)} -> ${String(b)}`);
+    };
+    walk(raw, back, entry.name);
+    assert.deepEqual(lost, []);
+  }
 });

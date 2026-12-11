@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { generateMap, type MapInfo } from './map.js';
+import type { BattleSetup, BattleSetupPusher } from '../battle/setupPush.js';
+import { generateMap, type BattleMap } from './map.js';
 
 // 메모리 기반 방 / 초대 관리 (서버 1대 기준).
 // 대기 중인 방과 초대는 재시작하면 사라진다. 시작된 방은 저장소(StartedRoomStore)에 저장해 두고 재시작 때 되살린다.
@@ -16,9 +17,10 @@ export interface Room {
   hostId: string;
   playerIds: string[];
   ready: Set<string>;
-  state: 'waiting' | 'started';
+  // starting: 전투 서버로 전투 정보를 보내는 중 (몇 초). 끝나면 started, 실패하면 waiting 으로 돌아간다
+  state: 'waiting' | 'starting' | 'started';
   seed: number; // 시작 전에는 0
-  map: MapInfo | undefined; // 시작 전에는 없음
+  map: BattleMap | undefined; // 시작 전에는 없음
   startedAt: number;
 }
 
@@ -32,10 +34,11 @@ export interface Invite {
 /** 클라이언트 잘못으로 인한 실패. statusCode 가 그대로 HTTP 상태 코드가 된다. */
 export class MatchError extends Error {
   constructor(
-    readonly statusCode: 400 | 403 | 404 | 409,
+    readonly statusCode: 400 | 403 | 404 | 409 | 503,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -54,6 +57,30 @@ export function setStartedRoomStore(next: StartedRoomStore | undefined): void {
   store = next;
 }
 
+/**
+ * 전투 서버로 전투 정보를 밀어 넣는 곳. index.ts 가 BATTLE_SERVER_URL 이 있을 때 연결한다.
+ * 연결하지 않으면 보내지 않는다 (테스트, 전투 서버 없는 개발): 전투 서버는 첫 입장 때 /internal/battles/setup 으로 가져간다.
+ */
+let pusher: BattleSetupPusher | undefined;
+
+export function setBattleSetupPusher(next: BattleSetupPusher | undefined): void {
+  pusher = next;
+}
+
+/** 전투 서버로 보내는 전투 정보 (밀어 넣기와 /internal/battles/setup 이 같은 내용) */
+export function toBattleSetup(room: Room): BattleSetup {
+  return {
+    $typeName: 'n3.v1.BattleSetup',
+    roomId: room.roomId,
+    playerIds: [...room.playerIds],
+    roomNo: room.roomNo,
+    seed: room.seed,
+    mapData: room.map?.data ?? new Uint8Array(),
+    mapSha256: room.map?.sha256 ?? new Uint8Array(),
+    startedAtMs: BigInt(room.startedAt),
+  };
+}
+
 /** 시작된 방을 저장소에 저장. 같은 방을 여러 번 저장해도 된다 (시작 요청 재전송). */
 export async function persistStartedRoom(room: Room): Promise<void> {
   if (room.state === 'started') await store?.save(room);
@@ -65,11 +92,12 @@ export async function removeStartedRoom(roomId: string): Promise<void> {
 }
 
 /** 서버 시작 시 저장소에서 읽은 시작된 방을 메모리에 되살린다. 이미 있는 방은 건드리지 않는다. */
-export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'hostId' | 'playerIds' | 'seed' | 'map' | 'startedAt'>): void {
+export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'roomNo' | 'hostId' | 'playerIds' | 'seed' | 'map' | 'startedAt'>): void {
   if (rooms.has(saved.roomId)) return;
+  const used = [...rooms.values()].some((r) => r.roomNo === saved.roomNo);
   const room: Room = {
     ...saved,
-    roomNo: nextRoomNo(),
+    roomNo: saved.roomNo > 0 && !used ? saved.roomNo : nextRoomNo(), // 전투 서버에 보낸 번호를 되도록 유지
     title: '',
     playerIds: [...saved.playerIds],
     ready: new Set(),
@@ -85,6 +113,7 @@ export function resetForTests(): void {
   playerRoom.clear();
   lastSeen.clear();
   invites.clear();
+  starting.clear();
 }
 
 const rooms = new Map<string, Room>();
@@ -153,13 +182,19 @@ export function setReady(playerId: string, ready: boolean): Room {
  * 방장의 게임 시작. 방장 권한, WAITING 상태, 정원, 입장 유저 준비를 다시 확인한 뒤 STARTED 로 바꾼다.
  * 이미 시작된 방에 방장이 다시 요청하면 그 방을 그대로 돌려준다 (맵을 다시 만들지 않음).
  */
-export function startRoom(playerId: string): Room {
+export async function startRoom(playerId: string): Promise<Room> {
   const room = getMyRoom(playerId);
   if (room.hostId !== playerId) throw new MatchError(403, 'only the host can start');
   if (room.state === 'started') return room;
+  // 다른 시작 요청이 전투 서버에 보내는 중이면 그 결과를 같이 기다린다 (맵·시드는 한 번만 만든다)
+  const pending = starting.get(room.roomId);
+  if (pending) {
+    await pending;
+    return room;
+  }
   if (room.playerIds.length < ROOM_SIZE) throw new MatchError(409, 'room is not full');
   if (!canStart(room)) throw new MatchError(409, 'players are not ready');
-  start(room);
+  await startOnce(room);
   return room;
 }
 
@@ -195,8 +230,8 @@ export function listInvites(playerId: string): Invite[] {
   return [...invites.values()].filter((i) => i.toId === playerId);
 }
 
-/** B: 초대 수락 -> 두 사람이 들어간 방을 만들고 바로 시작 */
-export function acceptInvite(playerId: string, inviteId: string): Room {
+/** B: 초대 수락 -> 두 사람이 들어간 방을 만들고 바로 시작. 전투 서버 전달에 실패하면 방을 지우고 503 */
+export async function acceptInvite(playerId: string, inviteId: string): Promise<Room> {
   const invite = invites.get(inviteId);
   if (!invite || invite.toId !== playerId) throw new MatchError(404, 'invite not found');
   invites.delete(inviteId);
@@ -204,7 +239,12 @@ export function acceptInvite(playerId: string, inviteId: string): Room {
   ensureFree(invite.fromId);
   ensureFree(playerId);
   const room = addRoom([invite.fromId, playerId], '');
-  start(room);
+  try {
+    await startOnce(room);
+  } catch (err) {
+    deleteRoom(room);
+    throw err;
+  }
   return room;
 }
 
@@ -273,11 +313,34 @@ function deleteRoom(room: Room): void {
   for (const p of room.playerIds) if (playerRoom.get(p) === room.roomId) playerRoom.delete(p);
 }
 
-// 방이 시작될 때 시드를 한 번 만들고 맵을 생성한다. 시드는 이 서버 밖으로 나가지 않는다.
-// 생성된 맵은 내부 API 로 전투 서버에만 전달되고, 클라이언트는 전투 서버에서 받는다.
-function start(room: Room): void {
-  room.state = 'started';
+/** 진행 중인 시작 (roomId -> 전투 서버 전달 결과) */
+const starting = new Map<string, Promise<void>>();
+
+function startOnce(room: Room): Promise<void> {
+  const task = start(room).finally(() => starting.delete(room.roomId));
+  starting.set(room.roomId, task);
+  return task;
+}
+
+/**
+ * 방 시작: 시드를 만들고 맵을 고른 뒤 전투 서버로 밀어 넣는다. 전투 서버가 확인(ack)해야 STARTED 가 된다.
+ * 실패하면 방을 WAITING 으로 되돌리고 503 (방장이 다시 시작하면 새 시드로 다시 보낸다.
+ * 전투 서버는 아무도 들어오지 않은 방이면 새 내용으로 바꾼다).
+ * 시드·맵은 전투 서버에만 간다. 클라이언트는 맵을 전투 서버에서 받는다.
+ */
+async function start(room: Room): Promise<void> {
+  room.state = 'starting';
   room.seed = randomInt(1, 2 ** 32);
   room.map = generateMap(room.seed);
   room.startedAt = Date.now();
+  try {
+    await pusher?.push(toBattleSetup(room));
+  } catch (err) {
+    room.state = 'waiting';
+    room.seed = 0;
+    room.map = undefined;
+    room.startedAt = 0;
+    throw new MatchError(503, 'battle server unavailable', { cause: err });
+  }
+  room.state = 'started';
 }

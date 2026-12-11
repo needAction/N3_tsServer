@@ -2,62 +2,603 @@ syntax = "proto3";
 
 package n3.v1;
 
+import "google/protobuf/struct.proto";
+
 option csharp_namespace = "N3.Protocol.V1";
 
-// 맵(스테이지) 데이터. 기획 원본은 content/n3.v1.MapDefinition/<이름>.json (Protobuf JSON 형식).
-// 전달 경로는 하나: 메인 서버(시작 시 콘텐츠 읽음, 방 시작 시 맵 선택) -> 전투 동기화 서버(BattleSetup.map) -> 클라이언트(BattleStart.map).
-// 필드 이름은 기획 JSON 키와 같다 (lowerCamelCase: map_id -> mapId).
-// 2026-12-09 기획 테스트 데이터(GRAFTWAKE_Map_Test.json) 기준. 기획 확정 시 문자열 값(timing, action, 종류)은 enum으로 바꿀 수 있다.
+// 맵(스테이지) 데이터. 기획 원본은 content/n3.v1.MapDefinition/<이름>.json (이 메시지의 Protobuf JSON 형식, 파일 하나 = MapDefinition 하나).
+// 전달 경로: 메인 서버(시작 시 콘텐츠 읽음, 방 시작 시 맵 선택) -> 전투 서버로 밀어 넣음(BattleSetup.map_data) -> 클라이언트(BattleStart.map_data).
+// 필드 이름은 기획 JSON 키와 같다 (lowerCamelCase: map_id -> mapId). 없는 키·틀린 형식이 있으면 메인 서버가 시작되지 않는다.
+// 기준: GRAFTWAKE_1-1_Runtime_DESIGN_PROPOSAL_v08.json (2026-12-11 확정).
+// - 값이 정해지지 않아 null 인 항목: 문자열은 "", 숫자는 optional(없음), 구조가 정해지지 않은 항목은 google.protobuf.Value.
+//   Value 항목은 기획이 구조를 정하면 전용 메시지로 바꾼다.
+// - 정책 문자열(예: "spawn_one_immediately_then_restart_global_interval")은 기획 확정 뒤 enum 으로 바꿀 수 있다.
 
-// 콘텐츠 파일 하나의 최상위 구조 ({ "map": { ... } })
 message MapDefinition {
-  MapInfo map = 1;
+  string schema_version = 1; // 예: design_proposal_0.8
+  string status = 2;
+  string map_id = 3; // 예: stage_01_01
+  string time_basis = 4; // 예: real_seconds
+  float start_delay_seconds = 5;
+  float inter_wave_delay_seconds = 6;
+  SpawnPolicy spawn_policy = 7;
+  ClearPolicy clear_policy = 8;
+  MusicPolicy music = 9;
+  NetworkPolicy network = 10;
+  MapValidation validation = 11;
+  GuideReview guide_review = 12;
+  string updated_at = 13; // 예: 2026-12-11
+  StartPolicy start_policy = 14;
+  ObjectivePressure objective_pressure = 15;
+  TransitionPolicy transition_policy = 16;
+  DownedPolicy downed_policy = 17;
+  KillCreditPolicy kill_credit_policy = 18;
+  AudioTransitionProfiles audio_transition_profiles = 19;
+  CampaignRoute campaign_route = 20;
 }
 
-message MapInfo {
-  string map_id = 1; // 예: stage_01
-  string map_name = 2; // 표시 이름
-  uint32 wave_count = 3;
-  BgmSet bgm = 4;
-  repeated MapChange map_changes = 5; // 웨이브 진행에 따른 맵 변화
-  repeated Wave waves = 6;
+// ── 일반 웨이브 스폰 ──
+
+message SpawnPolicy {
+  string count_meaning = 1;
+  bool one_monster_per_global_tick = 2;
+  bool tick_accumulator_while_blocked = 3;
+  repeated string concurrent_count_includes = 4;
+  bool anchor_reservation = 5;
+  string on_invalid_anchor = 6;
+  string on_repeated_failure = 7;
+  string select_entry = 8;
+  bool spawn_during_ultimate = 9;
+  repeated WaveSpawn waves = 10;
+  string on_capacity_released = 11;
+  AnchorSelection anchor_selection = 12;
+  SpawnRecovery recovery = 13;
+  string normal_wave_ownership = 14;
+  string anchor_reservation_scope = 15;
 }
 
-// 동시에 재생하는 BGM 트랙 묶음 (Addressables 주소)
-message BgmSet {
-  repeated BgmTrack list = 1;
-}
-
-message BgmTrack {
-  string address = 1;
-}
-
-// 맵 변화: wave_number 웨이브의 timing 시점에 target_name 오브젝트에 action 적용
-message MapChange {
+message WaveSpawn {
   uint32 wave_number = 1;
-  string timing = 2; // 예: waveStart
-  string action = 3; // 예: enable, disable
-  string target_name = 4; // 씬 오브젝트 이름
+  uint32 total_count = 2;
+  float global_spawn_interval_seconds = 3;
+  uint32 max_concurrent_monsters = 4;
+  uint32 max_concurrent_ranged = 5;
 }
 
-message Wave {
-  uint32 wave_number = 1;
-  repeated MonsterSpawn monsters = 2;
-  repeated ItemSpawnGroup items = 3;
+message AnchorSelection {
+  string source = 1;
+  bool choose_nearest_valid_fallback = 2;
+  bool allowed_types_must_match = 3;
+  google.protobuf.Value world_positions = 4; // 미정
+  google.protobuf.Value anchor_set_ids_by_map_state = 5; // 미정
+  bool unverified_ids_are_placeholders = 6;
 }
 
-message MonsterSpawn {
-  string monster_type = 1; // 예: melee, ranged, laser
-  uint32 spawn_count = 2;
-  string anchor_name = 3; // 씬 앵커 오브젝트 이름
+message SpawnRecovery {
+  string candidate_order = 1;
+  string distance_reference_status = 2;
+  bool visit_every_alternative_before_repair = 3;
+  string repair = 4;
+  uint32 repair_retry_cycles = 5;
+  bool repair_retry_cycles_configurable = 6;
+  string after_unrecoverable_failure = 7;
+  string return_after_popup = 8;
+  string popup_dismissal_policy = 9; // 미정이면 ""
+  bool capacity_or_temporary_slot_busy_is_not_broken_anchor = 10;
+  string on_capacity_or_busy = 11;
+  bool failed_spawn_consumes_quota = 12;
+  bool failed_spawn_grants_kill = 13;
+  bool never_force_clear = 14;
 }
 
-message ItemSpawnGroup {
-  string item_type = 1; // 예: health_pack
-  repeated ItemSpawn spawns = 2;
+// ── 클리어·실패 ──
+
+message ClearPolicy {
+  repeated string normal_wave_requires = 1;
+  bool normal_wave_complete_visible = 2;
+  bool normal_wave_complete_sound = 3;
+  float next_normal_wave_delay_seconds = 4;
+  bool clear_does_not_wait_for_projectiles = 5;
+  bool clear_does_not_grant_invulnerability = 6;
+  bool last_normal_wave_does_not_unlock_exit = 7;
+  string on_last_normal_wave_completed = 8;
+  string exit_enabled_by = 9;
+  // JSON 키가 Room1_1 이라 기본 변환(Room11)과 달라 이름을 지정한다
+  string gimmick_interaction_for_room1_1 = 10 [json_name = "gimmickInteractionForRoom1_1"];
+  string gimmick_resource_id = 11; // 미정이면 ""
+  string on_objective_solved = 12;
+  bool requires_pressure_enemies_defeated = 13;
+  string existing_pressure_enemies_after_objective = 14;
+  string same_scene_room_transition = 15;
+  string scene_transition = 16;
+  float scene_transition_countdown_seconds = 17;
+  bool committed_transition_can_be_canceled_by_leaving = 18;
+  repeated string failure_conditions = 19;
 }
 
-message ItemSpawn {
-  string anchor_name = 1;
-  uint32 spawn_count = 2;
+// ── 음악 ──
+
+message MusicPolicy {
+  string kill_counter_scope = 1;
+  repeated string reset_on = 2;
+  repeated string preserve_on = 3;
+  string kill_authority = 4;
+  repeated string eligible_kill_sources = 5;
+  repeated string excluded_kill_sources = 6;
+  uint32 kill_increment = 7;
+  uint32 layers_add_every_kills = 8;
+  bool all_stems_run_continuously_in_sync = 9;
+  bool restart_on_unlock = 10;
+  string quantize = 11;
+  bool music_time_affected_by_ultimate = 12;
+  float maximum_quantization_wait_seconds = 13;
+  string quantization_fallback = 14;
+  repeated MusicLayer layers = 15;
+  string stem_addresses_status = 16;
+  string after_maximum_layers = 17;
+  string rage_mix = 18;
+  string room_transition = 19;
+  string on_room_retry = 20;
+  MusicCombo combo = 21;
+  uint32 maximum_progression_tier = 22;
+  uint32 source_stem_count = 23;
+  uint32 max_simultaneously_audible_stems = 24;
+  bool pending_transition_uses_current_tier_only = 25;
+  repeated MusicTier tiers = 26;
+  MusicTierChange at150_kills = 27;
+  map<string, string> mode_by_room_category = 28; // 방 종류 -> 음악 방식 (normal -> kill_layers)
+  MapAudioPolicy map_audio_policy = 29;
+  string layer_transition_profile = 30;
+  DownedMusicOverride down_override = 31;
+  BossMusic boss_music = 32;
+  MusicHud hud = 33;
+}
+
+message MusicLayer {
+  string address = 1; // Addressables 주소
+  uint32 unlock_team_kills = 2;
+  optional uint32 disable_at_team_kills = 3; // 없으면 끄지 않음
+  string role = 4;
+}
+
+message MusicCombo {
+  string count_type = 1;
+  repeated string separate_from = 2;
+  float inactivity_timeout_seconds = 3;
+  string timer_starts = 4;
+  bool refresh_to_full_timeout_on_every_eligible_kill = 5;
+  uint32 timeout_clears_combo_to = 6;
+  bool timeout_does_not_change_total_kills_or_ultimate_gauge = 7;
+  repeated string pause_reasons = 8;
+  string resume_gate = 9;
+  float post_transition_grace_seconds = 10;
+  bool preserve_remaining_seconds_during_pause = 11;
+  bool grace_adds_no_kill_credit = 12;
+  string kills_during_grace = 13;
+  repeated string no_pause_on = 14;
+  string same_timestamp_order = 15;
+  string on_timeout = 16;
+  bool restart_transport_on_timeout = 17;
+  repeated string replication = 18;
+  bool inactivity_timeout_configurable = 19;
+  bool post_transition_grace_configurable = 20;
+  string reset_transition_profile = 21;
+}
+
+message MusicTier {
+  uint32 tier = 1;
+  uint32 min_combo_kills_inclusive = 2;
+  optional uint32 max_combo_kills_exclusive = 3; // 없으면 상한 없음
+  repeated string active_addresses = 4;
+  repeated string active_roles = 5;
+}
+
+message MusicTierChange {
+  bool same_quantized_boundary = 1;
+  repeated string keep = 2;
+  repeated string fade_out = 3;
+  repeated string fade_in = 4;
+  bool avoid_both_drum_tracks_at_full_level = 5;
+  string transition_profile = 6;
+  repeated string keep_roles = 7;
+  repeated string fade_out_roles = 8;
+  repeated string fade_in_roles = 9;
+}
+
+message MapAudioPolicy {
+  bool layer_rules_shared_across_normal_maps = 1;
+  bool stem_pack_varies_by_map = 2;
+  string on_map_change = 3;
+  repeated string allowed_transition_modes = 4;
+  string default_transition_mode = 5;
+  string transition_profile = 6;
+  bool within_pack_stems_must_be_synchronized = 7;
+  string cross_pack_bpm_loop_and_entry_point = 8;
+  google.protobuf.Value destination_asset_mappings = 9; // 미정
+  string resource_mappings_status = 10;
+  string tier_selection = 11;
+  map<string, string> first_room_example_asset_map = 12; // 역할 -> Addressables 주소
+}
+
+message DownedMusicOverride {
+  string audience = 1;
+  string trigger = 2;
+  string bgm_transition_profile = 3;
+  repeated string cue_examples = 4;
+  repeated string cue_resource_ids = 5; // 미정이면 비어 있음
+  string cue_assets_status = 6;
+  bool background_transport_continues = 7;
+  bool combo_timer_continues_unless_scene_transition_pause = 8;
+  bool kills_during_override_still_update_normal_combo = 9;
+  bool phase_changes_during_override_still_update_boss_music_state = 10;
+  string on_revive = 11;
+  string revive_transition_profile = 12;
+  bool do_not_restore_stale_pre_down_tier = 13;
+  string on_both_downed = 14;
+  string on_any_player_revive_timeout = 15;
+}
+
+message BossMusic {
+  bool use_kill_based_layers = 1;
+  bool phase_driven = 2;
+  bool phase_count_expandable = 3;
+  repeated BossMusicPhase phase_definitions = 4;
+  string phase_two_status = 5;
+  string phase_authority = 6;
+  string transition_profile = 7;
+  string normal_combo_during_boss = 8;
+  string normal_combo_resume_after_boss = 9; // 미정이면 ""
+  bool downed_override_applies = 10;
+  string revive_restores = 11;
+  google.protobuf.Value actual_bgm_ids_and_hp_thresholds = 12; // 미정
+}
+
+message BossMusicPhase {
+  string phase_id = 1;
+  string bgm_resource_id = 2; // 미정이면 ""
+  string phase_entry_condition = 3; // 미정이면 ""
+}
+
+message MusicHud {
+  string music_counter_and_stage_changes = 1;
+  string countdown_warning = 2;
+  bool kill_counter_stage_change_sfx = 3;
+  bool downed_presentation_sfx_is_separate = 4;
+}
+
+// ── 네트워크·검증 ──
+
+message NetworkPolicy {
+  string spawn_death_clear_authority = 1;
+  bool death_reward_idempotent = 2;
+  bool music_unlock_state_replicated = 3;
+  bool no_client_local_kill_counters = 4;
+  repeated string restore_state_must_include = 5;
+}
+
+// 기획 검산 값 (전투 서버가 데이터와 맞는지 확인할 때 쓸 수 있다)
+message MapValidation {
+  repeated uint32 normal_wave_totals = 1;
+  uint32 normal_planned_spawn_count = 2;
+  uint32 normal_melee_count = 3;
+  uint32 normal_ranged_count = 4;
+  uint32 normal_laser_count = 5;
+  uint32 pressure_theoretical_max_spawn_at_default_seconds = 6;
+  string pressure_max_assumptions = 7;
+  string actual_room_spawn_total = 8;
+  bool pressure_enemies_need_not_all_die_for_exit = 9;
+  repeated uint32 music_tier_audible_stem_counts = 10;
+  bool drums1_and_drums2_mutually_exclusive_outside_crossfade = 11;
+  uint32 full_tier_at_combo_kills = 12;
+  string full_tier_last50_normal_enemies_assumes = 13;
+  float downed_revive_window_seconds = 14;
+  bool revive_must_complete_within_window = 15;
+  bool one_player_revive_timeout_causes_immediate_team_failure = 16;
+}
+
+// ── 기획 검토 메모 (개발 매핑이 필요한 항목) ──
+
+message GuideReview {
+  string source = 1;
+  string source_date = 2;
+  bool actual_proto_contract_verified = 3;
+  bool content_readme_verified = 4;
+  bool resource_references_verified = 5;
+  string delivery_purpose = 6;
+  MapMetadata map_metadata = 7;
+  repeated MonsterReference monster_references = 8;
+  PlayerReference player_reference = 9;
+  DropReference knife_recovery_drop_reference = 10;
+  repeated string server_judgement_design = 11;
+  repeated string presentation_design = 12;
+  ReconnectionPlan reconnection = 13;
+  repeated string before_repository_commit = 14;
+}
+
+message MapMetadata {
+  ReviewedString map_id = 1;
+  ReviewedString map_name = 2;
+  ReviewedString scene_file = 3;
+  PlayerCountRange player_count = 4;
+  string coordinate_space = 5;
+  optional float world_unit_to_meters = 6; // 미정이면 없음
+  repeated PlayerStartLocation player_start_locations = 7;
+  ReviewedValue walkable_area = 8;
+  ReviewedValue blocked_and_collision_areas = 9;
+  string victory = 10;
+  string failure = 11;
+  ReviewedString draw_condition = 12;
+  ReviewedNumber time_limit_seconds = 13;
+}
+
+// 값 + 확정 상태 (status: provisional, undecided 등)
+message ReviewedString {
+  string value = 1; // 미정이면 ""
+  string status = 2;
+}
+
+message ReviewedNumber {
+  optional float value = 1; // 미정이면 없음
+  string status = 2;
+}
+
+message ReviewedValue {
+  google.protobuf.Value value = 1; // 구조 미정
+  string status = 2;
+}
+
+message PlayerCountRange {
+  uint32 min = 1;
+  uint32 max = 2;
+  string status = 3;
+}
+
+message PlayerStartLocation {
+  string role = 1; // A, B
+  string anchor_id = 2; // 미정이면 ""
+  google.protobuf.Value position = 3; // 미정 (좌표 형식이 정해지면 전용 메시지로)
+  string status = 4;
+}
+
+message MonsterReference {
+  string planning_type = 1; // 기획 종류: melee, ranged
+  string actual_monster_id = 2; // 미정이면 ""
+  string actual_enum = 3; // 미정이면 ""
+  string status = 4;
+}
+
+message PlayerReference {
+  repeated string actual_player_ids = 1;
+  string status = 2;
+}
+
+message DropReference {
+  string actual_drop_id = 1; // 미정이면 ""
+  string status = 2;
+  string design_rule = 3;
+}
+
+message ReconnectionPlan {
+  string implementation_status = 1;
+  repeated string proposed_restore_state = 2;
+  string disconnect_timeout_policy = 3; // 미정이면 ""
+  repeated string network_message_names = 4;
+}
+
+// ── 시작·목표 압박 ──
+
+message StartPolicy {
+  string trigger = 1;
+  uint32 required_players = 2;
+  string first_wave_delay_seconds_config_key = 3;
+  string first_wave_delay_status = 4;
+  bool allow_movement_before_start = 5;
+  bool allow_shooting_before_start = 6;
+  bool allow_weapon_switch_before_start = 7;
+  string pre_start_actions_status = 8;
+  string first_spawn = 9;
+  string later_wave_start = 10;
+  bool show_wave_number = 11;
+  bool show_wave_countdown = 12;
+  bool show_wave_complete = 13;
+  bool next_room_entry_does_not_require_both_players = 14;
+}
+
+// 마지막 일반 웨이브 뒤 제한 시간 동안 압박 스폰
+message ObjectivePressure {
+  bool enabled = 1;
+  string trigger = 2;
+  float duration_seconds = 3;
+  bool duration_configurable = 4;
+  string on_timeout = 5;
+  string timeout_presentation_and_lobby_flow = 6;
+  string objective_success_at_deadline_order = 7;
+  bool timer_starts_with_pressure_state = 8;
+  bool timer_affected_by_ultimate = 9;
+  uint32 spawn_point_count = 10;
+  float spawn_interval_seconds_per_point = 11;
+  bool spawn_interval_configurable = 12;
+  uint32 spawn_count_per_point_per_tick = 13;
+  string first_tick = 14;
+  string last_tick = 15;
+  string spawn_loop = 16;
+  repeated string spawn_anchor_ids = 17;
+  string anchor_ids_status = 18;
+  string anchor_reservation_scope = 19;
+  google.protobuf.Value spawn_slot_layout = 20; // 미정
+  repeated WeightedMonster monster_pool = 21;
+  string pool_selection = 22; // 예: random_independent_per_point (전투 서버가 BattleSetup.seed 로 뽑는다)
+  string pool_status = 23;
+  optional uint32 max_concurrent_monsters = 24; // 없으면 제한 없음
+  string concurrency_limit_status = 25;
+  bool do_not_consume_normal_wave_quotas = 26;
+  bool do_not_gate_normal_wave_clear = 27;
+  bool alive_enemies_chase_nearest_living_player = 28;
+  string on_objective_solved = 29;
+  string on_time_expired = 30;
+  string on_scene_unload = 31;
+  string on_spawn_failure = 32;
+}
+
+message WeightedMonster {
+  string monster_type = 1;
+  float weight = 2;
+}
+
+// ── 방·씬 이동 ──
+
+message TransitionPolicy {
+  SameSceneTransition same_scene = 1;
+  SceneChangeTransition scene_change = 2;
+  SeamlessRoomMusicSwap seamless_room_music_swap = 3;
+  string map_animation_readiness = 4;
+}
+
+message SameSceneTransition {
+  string condition = 1;
+  uint32 required_players = 2;
+  bool do_not_wait_for_partner = 3;
+  string starts_next_room_by = 4;
+  bool downed_partner_may_be_left_behind = 5;
+  bool downed_player_movement_allowed = 6;
+  bool preserve_ammo_health_weapon_and_stamina_state = 7;
+  bool refill_ammo = 8;
+  bool preserve_in_flight_projectiles = 9;
+  bool scene_transition_rule_does_not_apply = 10;
+  bool subject_to_revive_window = 11;
+}
+
+message SceneChangeTransition {
+  string condition = 1;
+  uint32 required_players = 2;
+  bool same_anchor_id_required = 3;
+  bool do_not_leave_downed_partner_behind = 4;
+  bool automatic_partner_teleport = 5;
+  google.protobuf.Value downed_inside_anchor_eligibility = 6; // 미정
+  string downed_inside_anchor_eligibility_status = 7;
+  bool commit_immediately_when_condition_met = 8;
+  float countdown_seconds = 9;
+  bool cancel_after_commit = 10;
+  bool preserve_ammo_health_weapon_and_stamina_state = 11;
+  bool refill_ammo = 12;
+  string on_scene_unload_projectiles = 13;
+  string music_resume_gate = 14;
+  float music_post_transition_grace_seconds = 15;
+  bool music_grace_configurable = 16;
+}
+
+message SeamlessRoomMusicSwap {
+  bool does_not_pause_combo_timer_by_itself = 1;
+  bool pause_only_for_real_loading_or_committed_control_lock = 2;
+}
+
+// ── 다운·부활 ──
+
+message DownedPolicy {
+  bool downed_player_remains_at_location = 1;
+  bool downed_movement_allowed = 2;
+  bool living_player_may_enter_next_room_in_same_scene = 3;
+  bool scene_change_requires_both_at_same_anchor = 4;
+  bool stop_waves_when_one_downed = 5;
+  RagePolicy rage = 6;
+  float revive_health = 7;
+  bool revive_uses_existing_rescue_rules = 8;
+  float revive_rage_reset_to = 9;
+  uint32 one_survivor_skill_charge_per_kill = 10;
+  string both_downed = 11;
+  ReviveWindow revive_window = 12;
+  string same_scene_leave_behind_condition = 13;
+  string on_any_player_bleed_out = 14;
+}
+
+message RagePolicy {
+  bool override_prior_pause_rule = 1;
+  float increase_per_real_second = 2;
+  bool increase_rate_configurable = 3;
+  string status = 4;
+  float max_gauge = 5;
+  string damage_and_attack_speed = 6;
+  bool force_death_at_full_gauge = 7;
+}
+
+message ReviveWindow {
+  float duration_seconds = 1;
+  bool duration_configurable = 2;
+  string status = 3;
+  string starts_when = 4;
+  string required_action = 5;
+  string time_basis = 6;
+  bool affected_by_ultimate_slow = 7;
+  bool continues_during_same_scene_movement = 8;
+  bool continues_during_wave_and_objective_progress = 9;
+  string on_successful_revive = 10;
+  string on_next_downed = 11;
+  ReviveTimeout on_timeout = 12;
+  string same_timestamp_order = 13;
+  string timer_authority = 14;
+  bool reconnect_resets_timer = 15;
+  string actual_scene_transition_timer_policy = 16; // 미정이면 ""
+  string actual_scene_transition_timer_policy_status = 17;
+  string presentation = 18;
+}
+
+message ReviveTimeout {
+  string player_state = 1;
+  string team_result = 2;
+  bool survivor_continues = 3;
+  bool revive_after_timeout_allowed = 4;
+}
+
+// ── 처치 판정 ──
+
+message KillCreditPolicy {
+  string team_music_counter = 1;
+  string personal_result = 2;
+  repeated string eligible_player_causes = 3;
+  bool explosive_support_does_not_confirm_new_weapon_feature = 4;
+  string cooperative_device_implementation = 5;
+  string player_triggered_chain_reaction = 6;
+  string unattributed_environment_death = 7;
+  string despawn_or_debug_removal = 8;
+  bool monsters_affected_by_traps = 9;
+  string forced_normal_monster_removal = 10;
+}
+
+// ── 오디오 전환 ──
+
+message AudioTransitionProfiles {
+  bool configurable = 1;
+  string units = 2; // seconds
+  map<string, AudioTransitionProfile> profiles = 3; // 이름(layer_change 등) -> 설정
+  string value_status = 4;
+  bool single_source_of_truth = 5;
+}
+
+// 프로필마다 쓰는 항목만 채운다
+message AudioTransitionProfile {
+  string mode = 1;
+  float fade_out_seconds = 2;
+  float fade_in_seconds = 3;
+  float bgm_fade_out_seconds = 4;
+  float downed_cue_fade_in_seconds = 5;
+  float downed_cue_fade_out_seconds = 6;
+  float bgm_fade_in_seconds = 7;
+}
+
+// ── 캠페인 경로 ──
+
+message CampaignRoute {
+  string source = 1;
+  bool supersedes_earlier_nine_room_outline = 2;
+  repeated RouteNode nodes = 3;
+  google.protobuf.Value actual_map_ids_and_scene_file_boundaries = 4; // 미정
+}
+
+message RouteNode {
+  string label = 1; // 예: 1-1, B1-2, Boss
+  string gimmick = 2;
+  string next_transfer = 3;
+  string status = 4;
+  string role = 5; // 예: mid_boss
+  string music_mode = 6; // 예: boss_phase
 }

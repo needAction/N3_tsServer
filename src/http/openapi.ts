@@ -40,7 +40,7 @@ interface Operation {
   /** 200 응답 메시지. 없으면 204 (본문 없음) */
   response?: DescMessage;
   /** 실패 상태 코드 -> 발생 조건. 응답 본문은 항상 n3.v1.ErrorResponse */
-  errors: Partial<Record<400 | 401 | 403 | 404 | 409 | 429, string>>;
+  errors: Partial<Record<400 | 401 | 403 | 404 | 409 | 429 | 503, string>>;
 }
 
 const UNAUTHORIZED = 'Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨';
@@ -126,16 +126,18 @@ const OPERATIONS: Operation[] = [
     tag: 'rooms',
     summary: '방장 전용 게임 시작',
     description:
-      '서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 STARTED 로 바꾸고 맵을 한 번 생성한다. ' +
-      '이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). ' +
-      '응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 room_id 로 전투 서버에 접속해 맵을 받는다. ' +
-      '전투 서버는 `/internal/battles/setup` 으로 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.',
+      '서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 시드를 만들고 맵을 고른다. ' +
+      '그 다음 전투 서버로 전투 정보(`n3.v1.BattleSetup`: 참가자, 방 번호, 시드, 맵 바이트와 sha256)를 밀어 넣고, ' +
+      '전투 서버가 같은 해시로 확인(ack)하면 STARTED 로 바꾼다 (보통 수십 ms, 재시도 포함 최대 약 6초). ' +
+      '이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다. 보내는 중에 온 요청은 같은 결과를 기다린다. ' +
+      '응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 전투 서버에 접속해 맵을 받는다.',
     response: RoomSchema,
     errors: {
       401: UNAUTHORIZED,
       403: '방장이 아님 (입장 유저의 시작 요청)',
       404: '방에 있지 않음',
       409: '정원 미달 (방장 혼자) / 입장 유저가 준비하지 않음 (미준비, 준비 취소, 퇴장 직후)',
+      503: '전투 서버에 전투 정보를 넘기지 못함 (`BATTLE_SERVER_UNAVAILABLE`). 방은 WAITING 으로 돌아가며, 잠시 뒤 다시 시작하면 된다',
     },
   },
   {
@@ -190,13 +192,22 @@ const OPERATIONS: Operation[] = [
     summary: '초대 수락. 두 사람의 방이 만들어지고 바로 시작',
     request: { schema: AcceptInviteRequestSchema, example: { inviteId: 'INVITE_ID' } },
     response: RoomSchema,
-    errors: { 400: '초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음', 401: UNAUTHORIZED, 404: '초대가 없거나 만료됨' },
+    errors: {
+      400: '초대한 유저가 접속 중이 아님 / 둘 중 한 명이 대기 중인 방에 있음',
+      401: UNAUTHORIZED,
+      404: '초대가 없거나 만료됨',
+      503: '전투 서버에 전투 정보를 넘기지 못함 (`BATTLE_SERVER_UNAVAILABLE`). 방은 지워지며, 다시 초대하면 된다',
+    },
   },
   {
     method: 'post',
     path: '/internal/battles/setup',
     tag: 'internal',
-    summary: '[전투 서버] 참가자 명단과 맵 조회 (맵의 유일한 전달 경로)',
+    summary: '[전투 서버] 전투 정보 다시 받기 (예비 경로)',
+    description:
+      '보통은 방이 시작될 때 메인 서버가 전투 서버 `POST /battles/setup` 으로 같은 `BattleSetup` 을 밀어 넣는다. ' +
+      '이 API 는 전투 서버가 모르는 방으로 입장 요청이 왔을 때(전투 서버 재시작, `BATTLE_SERVER_URL` 을 비운 개발 환경) 쓴다. ' +
+      '받은 쪽은 sha256(map_data) == map_sha256 을 확인한다.',
     request: { schema: BattleSetupRequestSchema, example: { roomId: 'ROOM_ID' } },
     response: BattleSetupSchema,
     errors: { 401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림`, 404: '시작된 방이 없음' },
@@ -347,6 +358,7 @@ const ERROR_TEXT: Record<number, string> = {
   403: 'Forbidden',
   404: 'Not Found',
   409: 'Conflict',
+  503: 'Service Unavailable',
   429: 'Too Many Requests',
 };
 

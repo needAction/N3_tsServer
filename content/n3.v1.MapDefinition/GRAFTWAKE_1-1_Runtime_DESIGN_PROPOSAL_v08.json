@@ -1,0 +1,813 @@
+{
+  "schemaVersion": "design_proposal_0.8",
+  "status": "design_only_not_validated_against_proto",
+  "mapId": "stage_01_01",
+  "timeBasis": "real_seconds",
+  "startDelaySeconds": 2,
+  "interWaveDelaySeconds": 0,
+  "spawnPolicy": {
+    "countMeaning": "total_per_anchor_per_wave",
+    "oneMonsterPerGlobalTick": true,
+    "tickAccumulatorWhileBlocked": false,
+    "concurrentCountIncludes": [
+      "spawn_warning",
+      "emerging",
+      "alive"
+    ],
+    "anchorReservation": true,
+    "onInvalidAnchor": "try_nearest_valid_alternative_anchor_for_same_type_in_active_map_state",
+    "onRepeatedFailure": "repair_anchor_set_then_retry_all_candidates_once_then_popup_and_return_lobby",
+    "selectEntry": "weighted_remaining_count_excluding_capped_types",
+    "spawnDuringUltimate": true,
+    "waves": [
+      {
+        "waveNumber": 1,
+        "totalCount": 60,
+        "globalSpawnIntervalSeconds": 0.6,
+        "maxConcurrentMonsters": 10,
+        "maxConcurrentRanged": 3
+      },
+      {
+        "waveNumber": 2,
+        "totalCount": 70,
+        "globalSpawnIntervalSeconds": 0.5,
+        "maxConcurrentMonsters": 14,
+        "maxConcurrentRanged": 4
+      },
+      {
+        "waveNumber": 3,
+        "totalCount": 70,
+        "globalSpawnIntervalSeconds": 0.45,
+        "maxConcurrentMonsters": 18,
+        "maxConcurrentRanged": 5
+      }
+    ],
+    "onCapacityReleased": "spawn_one_immediately_then_restart_global_interval",
+    "anchorSelection": {
+      "source": "active_round_animation_and_map_transform_state",
+      "chooseNearestValidFallback": true,
+      "allowedTypesMustMatch": true,
+      "worldPositions": null,
+      "anchorSetIdsByMapState": null,
+      "unverifiedIdsArePlaceholders": true
+    },
+    "recovery": {
+      "candidateOrder": "nearest_first_to_failed_anchor",
+      "distanceReferenceStatus": "implementation_choice_recommended",
+      "visitEveryAlternativeBeforeRepair": true,
+      "repair": "refresh_anchor_registry_and_check_exists_active_current_map_state_spawn_position_path_and_resource",
+      "repairRetryCycles": 1,
+      "repairRetryCyclesConfigurable": true,
+      "afterUnrecoverableFailure": "show_error_popup_then_return_to_lobby",
+      "returnAfterPopup": "user_acknowledges_or_configured_dismissal_policy",
+      "popupDismissalPolicy": null,
+      "capacityOrTemporarySlotBusyIsNotBrokenAnchor": true,
+      "onCapacityOrBusy": "wait_without_backlog_not_fatal",
+      "failedSpawnConsumesQuota": false,
+      "failedSpawnGrantsKill": false,
+      "neverForceClear": true
+    },
+    "normalWaveOwnership": "room_id_and_wave_id",
+    "anchorReservationScope": "individual_spawn_slot"
+  },
+  "clearPolicy": {
+    "normalWaveRequires": [
+      "all_normal_spawn_quotas_consumed",
+      "no_pending_normal_spawn_reservations",
+      "no_emerging_normal_monsters",
+      "no_alive_normal_wave_monsters"
+    ],
+    "normalWaveCompleteVisible": false,
+    "normalWaveCompleteSound": false,
+    "nextNormalWaveDelaySeconds": 0,
+    "clearDoesNotWaitForProjectiles": true,
+    "clearDoesNotGrantInvulnerability": true,
+    "lastNormalWaveDoesNotUnlockExit": true,
+    "onLastNormalWaveCompleted": "activate_objective_timer_and_pressure_spawns_immediately",
+    "exitEnabledBy": "map_specific_gimmick_solved",
+    "gimmickInteractionForRoom1_1": "door_button_interaction",
+    "gimmickResourceId": null,
+    "onObjectiveSolved": "stop_objective_timer_stop_new_pressure_spawns_unlock_room_passage",
+    "requiresPressureEnemiesDefeated": false,
+    "existingPressureEnemiesAfterObjective": "remain_alive_and_chase_in_same_scene",
+    "sameSceneRoomTransition": "any_living_player_may_pass_immediately_after_objective_solved",
+    "sceneTransition": "both_players_overlap_the_same_scene_transition_anchor",
+    "sceneTransitionCountdownSeconds": 0,
+    "committedTransitionCanBeCanceledByLeaving": false,
+    "failureConditions": [
+      "both_players_downed",
+      "objective_timeout",
+      "any_player_revive_window_timeout"
+    ]
+  },
+  "music": {
+    "killCounterScope": "team_music_combo_across_normal_maps_and_floors",
+    "resetOn": [
+      "new_run",
+      "room_retry",
+      "combo_inactivity_timeout"
+    ],
+    "preserveOn": [
+      "wave_change",
+      "any_map_transition",
+      "floor_transition",
+      "one_player_downed",
+      "revive"
+    ],
+    "killAuthority": "authoritative_unique_monster_death",
+    "eligibleKillSources": [
+      "player_rifle",
+      "player_shotgun",
+      "player_knife",
+      "player_thrown_explosive",
+      "player_triggered_map_explosive",
+      "player_cooperative_device"
+    ],
+    "excludedKillSources": [
+      "despawn",
+      "debug_delete",
+      "unattributed_environment"
+    ],
+    "killIncrement": 1,
+    "layersAddEveryKills": 50,
+    "allStemsRunContinuouslyInSync": true,
+    "restartOnUnlock": false,
+    "quantize": "next_bar",
+    "musicTimeAffectedByUltimate": false,
+    "maximumQuantizationWaitSeconds": 3,
+    "quantizationFallback": "next_beat",
+    "layers": [
+      {
+        "address": "BGM_Stage01_Guitar1",
+        "unlockTeamKills": 0,
+        "role": "guitar1"
+      },
+      {
+        "address": "BGM_Stage01_Drums1",
+        "unlockTeamKills": 50,
+        "disableAtTeamKills": 150,
+        "role": "drums1"
+      },
+      {
+        "address": "BGM_Stage01_Bass",
+        "unlockTeamKills": 100,
+        "role": "bass"
+      },
+      {
+        "address": "BGM_Stage01_Drums2",
+        "unlockTeamKills": 150,
+        "role": "drums2"
+      },
+      {
+        "address": "BGM_Stage01_Guitar2",
+        "unlockTeamKills": 150,
+        "role": "guitar2"
+      }
+    ],
+    "stemAddressesStatus": "placeholder_verify_assets",
+    "afterMaximumLayers": "keep_tier_3_while_combo_is_150_or_more",
+    "rageMix": "apply_existing_player_state_bus_attenuation_after_layer_mix",
+    "roomTransition": "preserve_combo_and_select_destination_map_stem_pack_at_current_tier",
+    "onRoomRetry": "reset_music_combo_to_zero",
+    "combo": {
+      "countType": "resettable_music_combo",
+      "separateFrom": [
+        "map_total_kills",
+        "floor_total_kills",
+        "result_kills",
+        "team_ultimate_gauge"
+      ],
+      "inactivityTimeoutSeconds": 8,
+      "timerStarts": "first_eligible_kill",
+      "refreshToFullTimeoutOnEveryEligibleKill": true,
+      "timeoutClearsComboTo": 0,
+      "timeoutDoesNotChangeTotalKillsOrUltimateGauge": true,
+      "pauseReasons": [
+        "committed_scene_transition",
+        "loading",
+        "waiting_for_both_players_loading_or_cutscene_complete",
+        "actual_shared_pause"
+      ],
+      "resumeGate": "both_players_loading_or_cutscene_finished_and_controls_restored",
+      "postTransitionGraceSeconds": 1,
+      "preserveRemainingSecondsDuringPause": true,
+      "graceAddsNoKillCredit": true,
+      "killsDuringGrace": "increment_combo_and_refresh_timeout_without_ending_grace",
+      "noPauseOn": [
+        "inter_wave_delay",
+        "ultimate_slow",
+        "rage",
+        "one_player_downed",
+        "objective_pressure",
+        "same_scene_room_walk",
+        "objective_solved_exit_walk_without_control_lock"
+      ],
+      "sameTimestampOrder": "eligible_kill_before_timeout",
+      "onTimeout": "cancel_pending_transitions_and_fade_to_guitar1_only_next_beat",
+      "restartTransportOnTimeout": false,
+      "replication": [
+        "combo_kills",
+        "remaining_seconds",
+        "pause_reason",
+        "grace_end_server_time",
+        "unlocked_layers",
+        "state_sequence"
+      ],
+      "inactivityTimeoutConfigurable": true,
+      "postTransitionGraceConfigurable": true,
+      "resetTransitionProfile": "combo_reset"
+    },
+    "maximumProgressionTier": 3,
+    "sourceStemCount": 5,
+    "maxSimultaneouslyAudibleStems": 4,
+    "pendingTransitionUsesCurrentTierOnly": true,
+    "tiers": [
+      {
+        "tier": 0,
+        "minComboKillsInclusive": 0,
+        "maxComboKillsExclusive": 50,
+        "activeAddresses": [
+          "BGM_Stage01_Guitar1"
+        ],
+        "activeRoles": [
+          "guitar1"
+        ]
+      },
+      {
+        "tier": 1,
+        "minComboKillsInclusive": 50,
+        "maxComboKillsExclusive": 100,
+        "activeAddresses": [
+          "BGM_Stage01_Guitar1",
+          "BGM_Stage01_Drums1"
+        ],
+        "activeRoles": [
+          "guitar1",
+          "drums1"
+        ]
+      },
+      {
+        "tier": 2,
+        "minComboKillsInclusive": 100,
+        "maxComboKillsExclusive": 150,
+        "activeAddresses": [
+          "BGM_Stage01_Guitar1",
+          "BGM_Stage01_Drums1",
+          "BGM_Stage01_Bass"
+        ],
+        "activeRoles": [
+          "guitar1",
+          "drums1",
+          "bass"
+        ]
+      },
+      {
+        "tier": 3,
+        "minComboKillsInclusive": 150,
+        "maxComboKillsExclusive": null,
+        "activeAddresses": [
+          "BGM_Stage01_Guitar1",
+          "BGM_Stage01_Drums2",
+          "BGM_Stage01_Bass",
+          "BGM_Stage01_Guitar2"
+        ],
+        "activeRoles": [
+          "guitar1",
+          "drums2",
+          "bass",
+          "guitar2"
+        ]
+      }
+    ],
+    "at150Kills": {
+      "sameQuantizedBoundary": true,
+      "keep": [
+        "BGM_Stage01_Guitar1",
+        "BGM_Stage01_Bass"
+      ],
+      "fadeOut": [
+        "BGM_Stage01_Drums1"
+      ],
+      "fadeIn": [
+        "BGM_Stage01_Drums2",
+        "BGM_Stage01_Guitar2"
+      ],
+      "avoidBothDrumTracksAtFullLevel": true,
+      "transitionProfile": "layer_change",
+      "keepRoles": [
+        "guitar1",
+        "bass"
+      ],
+      "fadeOutRoles": [
+        "drums1"
+      ],
+      "fadeInRoles": [
+        "drums2",
+        "guitar2"
+      ]
+    },
+    "modeByRoomCategory": {
+      "normal": "kill_layers",
+      "boss": "boss_phase"
+    },
+    "mapAudioPolicy": {
+      "layerRulesSharedAcrossNormalMaps": true,
+      "stemPackVariesByMap": true,
+      "onMapChange": "use_current_combo_tier_with_destination_map_audio_files",
+      "allowedTransitionModes": [
+        "crossfade",
+        "fade_out_then_in"
+      ],
+      "defaultTransitionMode": "crossfade",
+      "transitionProfile": "map_change",
+      "withinPackStemsMustBeSynchronized": true,
+      "crossPackBpmLoopAndEntryPoint": "audio_producer_authored_not_assumed_identical",
+      "destinationAssetMappings": null,
+      "resourceMappingsStatus": "undecided_actual_audio_assets_required",
+      "tierSelection": "resolve_active_roles_to_destination_map_assets_not_reuse_stage01_literals",
+      "firstRoomExampleAssetMap": {
+        "guitar1": "BGM_Stage01_Guitar1",
+        "drums1": "BGM_Stage01_Drums1",
+        "bass": "BGM_Stage01_Bass",
+        "drums2": "BGM_Stage01_Drums2",
+        "guitar2": "BGM_Stage01_Guitar2"
+      }
+    },
+    "layerTransitionProfile": "layer_change",
+    "downOverride": {
+      "audience": "both_players",
+      "trigger": "one_player_downed",
+      "bgmTransitionProfile": "downed_override",
+      "cueExamples": [
+        "heartbeat",
+        "noise",
+        "warning"
+      ],
+      "cueResourceIds": null,
+      "cueAssetsStatus": "producer_to_create_examples_not_fixed_assets",
+      "backgroundTransportContinues": true,
+      "comboTimerContinuesUnlessSceneTransitionPause": true,
+      "killsDuringOverrideStillUpdateNormalCombo": true,
+      "phaseChangesDuringOverrideStillUpdateBossMusicState": true,
+      "onRevive": "immediate_restore_current_combo_tier_or_current_boss_phase",
+      "reviveTransitionProfile": "revive_restore",
+      "doNotRestoreStalePreDownTier": true,
+      "onBothDowned": "handoff_to_failure_audio_no_revive_restore",
+      "onAnyPlayerReviveTimeout": "handoff_to_failure_audio_no_revive_restore"
+    },
+    "bossMusic": {
+      "useKillBasedLayers": false,
+      "phaseDriven": true,
+      "phaseCountExpandable": true,
+      "phaseDefinitions": [
+        {
+          "phaseId": "phase_1",
+          "bgmResourceId": null,
+          "phaseEntryCondition": "boss_encounter_start"
+        },
+        {
+          "phaseId": "phase_2",
+          "bgmResourceId": null,
+          "phaseEntryCondition": null
+        }
+      ],
+      "phaseTwoStatus": "optional_extension_phase_condition_undecided",
+      "phaseAuthority": "boss_state_result_from_existing_authority",
+      "transitionProfile": "boss_phase_change",
+      "normalComboDuringBoss": "suspend_timer_and_ignore_for_bgm_selection",
+      "normalComboResumeAfterBoss": null,
+      "downedOverrideApplies": true,
+      "reviveRestores": "current_authoritative_boss_phase",
+      "actualBgmIdsAndHpThresholds": null
+    },
+    "hud": {
+      "musicCounterAndStageChanges": "visual_only",
+      "countdownWarning": "visual_only",
+      "killCounterStageChangeSfx": false,
+      "downedPresentationSfxIsSeparate": true
+    }
+  },
+  "network": {
+    "spawnDeathClearAuthority": "use_existing_session_authority",
+    "deathRewardIdempotent": true,
+    "musicUnlockStateReplicated": true,
+    "noClientLocalKillCounters": true,
+    "restoreStateMustInclude": [
+      "room_and_map_state",
+      "current_normal_wave_remaining_quota",
+      "objective_pressure_state_deadline_and_emitter_ticks",
+      "spawn_recovery_state",
+      "downed_positions_and_rage",
+      "same_scene_room_entry_and_scene_anchor_occupancy",
+      "current_map_stem_pack_and_combo_tier",
+      "downed_audio_override",
+      "boss_phase_and_current_phase_bgm",
+      "downed_episode_id_start_time_revive_deadline_and_terminal_death_or_failure_state"
+    ]
+  },
+  "validation": {
+    "normalWaveTotals": [
+      60,
+      70,
+      70
+    ],
+    "normalPlannedSpawnCount": 200,
+    "normalMeleeCount": 166,
+    "normalRangedCount": 34,
+    "normalLaserCount": 0,
+    "pressureTheoreticalMaxSpawnAtDefaultSeconds": 120,
+    "pressureMaxAssumptions": "four_emitters_first_tick_at_0_then_1_to_29_seconds_no_spawn_failures_no_early_objective_success",
+    "actualRoomSpawnTotal": "200_plus_variable_pressure_spawns_not_fixed_200",
+    "pressureEnemiesNeedNotAllDieForExit": true,
+    "musicTierAudibleStemCounts": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "drums1AndDrums2MutuallyExclusiveOutsideCrossfade": true,
+    "fullTierAtComboKills": 150,
+    "fullTierLast50NormalEnemiesAssumes": "zero_entry_combo_no_timeout_and_all_normal_kills_player_attributed",
+    "downedReviveWindowSeconds": 5,
+    "reviveMustCompleteWithinWindow": true,
+    "onePlayerReviveTimeoutCausesImmediateTeamFailure": true
+  },
+  "guideReview": {
+    "source": "CLIENT_DESIGNER_GUIDE.md",
+    "sourceDate": "2026-12-10",
+    "actualProtoContractVerified": false,
+    "contentReadmeVerified": false,
+    "resourceReferencesVerified": false,
+    "deliveryPurpose": "planning_source_for_developer_mapping_not_commit_ready_content",
+    "mapMetadata": {
+      "mapId": {
+        "value": "stage_01_01",
+        "status": "provisional_unverified"
+      },
+      "mapName": {
+        "value": "1-1 진입 구역",
+        "status": "provisional"
+      },
+      "sceneFile": {
+        "value": null,
+        "status": "undecided"
+      },
+      "playerCount": {
+        "min": 2,
+        "max": 2,
+        "status": "design_confirmed"
+      },
+      "coordinateSpace": "Unity_world_coordinates_proposed",
+      "worldUnitToMeters": null,
+      "playerStartLocations": [
+        {
+          "role": "A",
+          "anchorId": null,
+          "position": null,
+          "status": "round_map_animation_anchor_selection_pending"
+        },
+        {
+          "role": "B",
+          "anchorId": null,
+          "position": null,
+          "status": "round_map_animation_anchor_selection_pending"
+        }
+      ],
+      "walkableArea": {
+        "value": null,
+        "status": "undecided_level_layout"
+      },
+      "blockedAndCollisionAreas": {
+        "value": null,
+        "status": "undecided_level_layout"
+      },
+      "victory": "map_gimmick_solved_after_normal_waves_then_passage_available",
+      "failure": "both_players_downed_or_objective_timeout_or_any_player_revive_window_timeout",
+      "drawCondition": {
+        "value": null,
+        "status": "undecided"
+      },
+      "timeLimitSeconds": {
+        "value": null,
+        "status": "no_whole_room_limit_decided_objective_phase_has_configurable_30_seconds"
+      }
+    },
+    "monsterReferences": [
+      {
+        "planningType": "melee",
+        "actualMonsterId": null,
+        "actualEnum": null,
+        "status": "developer_mapping_required"
+      },
+      {
+        "planningType": "ranged",
+        "actualMonsterId": null,
+        "actualEnum": null,
+        "status": "developer_mapping_required"
+      }
+    ],
+    "playerReference": {
+      "actualPlayerIds": null,
+      "status": "developer_mapping_required"
+    },
+    "knifeRecoveryDropReference": {
+      "actualDropId": null,
+      "status": "developer_mapping_required",
+      "designRule": "knife_kill_drops_flesh_heals_last_hit_killer_only"
+    },
+    "serverJudgementDesign": [
+      "planned_spawn_counts_and_remaining_quotas",
+      "spawn_reservations_and_concurrency",
+      "wave_progress_and_clear",
+      "damage_death_unique_kill_credit",
+      "distance_rage_and_shared_ultimate",
+      "music_combo_count_deadline_pause_and_grace_state",
+      "transition_ready_and_failure",
+      "downed_5_second_revive_completion_deadline_death_and_immediate_team_failure"
+    ],
+    "presentationDesign": [
+      "music_stem_playback_and_crossfade",
+      "rage_bus_attenuation_heartbeat",
+      "ultimate_local_high_cut",
+      "spawn_attack_death_vfx_and_audio",
+      "camera_and_hud"
+    ],
+    "reconnection": {
+      "implementationStatus": "contract_and_policy_undecided",
+      "proposedRestoreState": [
+        "room_and_map_state",
+        "current_normal_wave_remaining_quota",
+        "objective_pressure_state_deadline_and_emitter_ticks",
+        "spawn_recovery_state",
+        "downed_positions_and_rage",
+        "same_scene_room_entry_and_scene_anchor_occupancy",
+        "current_map_stem_pack_and_combo_tier",
+        "downed_audio_override",
+        "boss_phase_and_current_phase_bgm",
+        "downed_episode_id_start_time_revive_deadline_and_terminal_death_or_failure_state"
+      ],
+      "disconnectTimeoutPolicy": null,
+      "networkMessageNames": null
+    },
+    "beforeRepositoryCommit": [
+      "verify_Content_README",
+      "read_actual_proto_message_types_fields_enums_and_value_types",
+      "confirm_message_type_folder_paths",
+      "resolve_real_scene_player_monster_drop_anchor_and_audio_references",
+      "validate_and_have_developer_review_uncontracted_fields"
+    ]
+  },
+  "updatedAt": "2026-12-11",
+  "startPolicy": {
+    "trigger": "first_living_player_enters_room_start_area",
+    "requiredPlayers": 1,
+    "firstWaveDelaySecondsConfigKey": "startDelaySeconds",
+    "firstWaveDelayStatus": "retained_initial_test_value",
+    "allowMovementBeforeStart": true,
+    "allowShootingBeforeStart": true,
+    "allowWeaponSwitchBeforeStart": true,
+    "preStartActionsStatus": "recommended_interpretation_of_user_notes",
+    "firstSpawn": "immediately_after_first_wave_delay_and_current_map_state_ready",
+    "laterWaveStart": "immediately_when_completion_and_map_state_conditions_met",
+    "showWaveNumber": false,
+    "showWaveCountdown": false,
+    "showWaveComplete": false,
+    "nextRoomEntryDoesNotRequireBothPlayers": true
+  },
+  "objectivePressure": {
+    "enabled": true,
+    "trigger": "last_normal_wave_completed",
+    "durationSeconds": 30,
+    "durationConfigurable": true,
+    "onTimeout": "mission_failure",
+    "timeoutPresentationAndLobbyFlow": "use_failure_flow_then_return_lobby",
+    "objectiveSuccessAtDeadlineOrder": "accept_authoritative_success_timestamp_at_or_before_deadline_before_timeout",
+    "timerStartsWithPressureState": true,
+    "timerAffectedByUltimate": false,
+    "spawnPointCount": 4,
+    "spawnIntervalSecondsPerPoint": 1,
+    "spawnIntervalConfigurable": true,
+    "spawnCountPerPointPerTick": 1,
+    "firstTick": "immediate_at_state_entry",
+    "lastTick": "strictly_before_deadline",
+    "spawnLoop": "all_four_points_attempt_independently_each_tick",
+    "spawnAnchorIds": [
+      "PressureSpawn_01",
+      "PressureSpawn_02",
+      "PressureSpawn_03",
+      "PressureSpawn_04"
+    ],
+    "anchorIdsStatus": "placeholders_bind_to_active_map_state",
+    "anchorReservationScope": "individual_spawn_slot",
+    "spawnSlotLayout": null,
+    "monsterPool": [
+      {
+        "monsterType": "melee",
+        "weight": 1
+      },
+      {
+        "monsterType": "ranged",
+        "weight": 1
+      }
+    ],
+    "poolSelection": "random_independent_per_point",
+    "poolStatus": "room_1_1_example_equal_weights_configurable_no_laser",
+    "maxConcurrentMonsters": null,
+    "concurrencyLimitStatus": "no_extra_cap_imposed_120_spawn_stress_test_required",
+    "doNotConsumeNormalWaveQuotas": true,
+    "doNotGateNormalWaveClear": true,
+    "aliveEnemiesChaseNearestLivingPlayer": true,
+    "onObjectiveSolved": "stop_future_ticks_keep_existing_enemies_and_same_scene_projectiles",
+    "onTimeExpired": "stop_future_ticks_and_invoke_failure",
+    "onSceneUnload": "cleanup_scene_entities_without_kill_rewards",
+    "onSpawnFailure": "use_spawnPolicy_recovery"
+  },
+  "transitionPolicy": {
+    "sameScene": {
+      "condition": "objective_solved_then_first_living_player_crosses_passage",
+      "requiredPlayers": 1,
+      "doNotWaitForPartner": true,
+      "startsNextRoomBy": "first_living_player_enters_next_room_start_area",
+      "downedPartnerMayBeLeftBehind": true,
+      "downedPlayerMovementAllowed": false,
+      "preserveAmmoHealthWeaponAndStaminaState": true,
+      "refillAmmo": false,
+      "preserveInFlightProjectiles": true,
+      "sceneTransitionRuleDoesNotApply": true,
+      "subjectToReviveWindow": true
+    },
+    "sceneChange": {
+      "condition": "both_players_inside_same_scene_transition_anchor",
+      "requiredPlayers": 2,
+      "sameAnchorIdRequired": true,
+      "doNotLeaveDownedPartnerBehind": true,
+      "automaticPartnerTeleport": false,
+      "downedInsideAnchorEligibility": null,
+      "downedInsideAnchorEligibilityStatus": "not_decided_no_new_rule_assumed",
+      "commitImmediatelyWhenConditionMet": true,
+      "countdownSeconds": 0,
+      "cancelAfterCommit": false,
+      "preserveAmmoHealthWeaponAndStaminaState": true,
+      "refillAmmo": false,
+      "onSceneUnloadProjectiles": "cleanup_old_scene_entities_no_kill_credit",
+      "musicResumeGate": "both_players_loading_or_cutscene_finished_and_controls_restored",
+      "musicPostTransitionGraceSeconds": 1,
+      "musicGraceConfigurable": true
+    },
+    "seamlessRoomMusicSwap": {
+      "doesNotPauseComboTimerByItself": true,
+      "pauseOnlyForRealLoadingOrCommittedControlLock": true
+    },
+    "mapAnimationReadiness": "part_of_start_condition_not_extra_fixed_delay"
+  },
+  "downedPolicy": {
+    "downedPlayerRemainsAtLocation": true,
+    "downedMovementAllowed": false,
+    "livingPlayerMayEnterNextRoomInSameScene": true,
+    "sceneChangeRequiresBothAtSameAnchor": true,
+    "stopWavesWhenOneDowned": false,
+    "rage": {
+      "overridePriorPauseRule": true,
+      "increasePerRealSecond": 20,
+      "increaseRateConfigurable": true,
+      "status": "fast_increase_test_value",
+      "maxGauge": 100,
+      "damageAndAttackSpeed": "existing_distance_and_rage_rules_no_new_multiplier",
+      "forceDeathAtFullGauge": false
+    },
+    "reviveHealth": 20,
+    "reviveUsesExistingRescueRules": true,
+    "reviveRageResetTo": 0,
+    "oneSurvivorSkillChargePerKill": 1,
+    "bothDowned": "failure",
+    "reviveWindow": {
+      "durationSeconds": 5,
+      "durationConfigurable": true,
+      "status": "user_confirmed_5_seconds",
+      "startsWhen": "authoritative_player_enters_downed_state",
+      "requiredAction": "revive_must_complete_not_merely_start_before_deadline",
+      "timeBasis": "real_seconds",
+      "affectedByUltimateSlow": false,
+      "continuesDuringSameSceneMovement": true,
+      "continuesDuringWaveAndObjectiveProgress": true,
+      "onSuccessfulRevive": "cancel_this_downed_episode_timer_and_apply_existing_revive_rules",
+      "onNextDowned": "start_new_full_window",
+      "onTimeout": {
+        "playerState": "dead",
+        "teamResult": "immediate_mission_failure",
+        "survivorContinues": false,
+        "reviveAfterTimeoutAllowed": false
+      },
+      "sameTimestampOrder": "accept_authoritative_revive_completion_at_or_before_deadline_before_timeout",
+      "timerAuthority": "existing_session_authority",
+      "reconnectResetsTimer": false,
+      "actualSceneTransitionTimerPolicy": null,
+      "actualSceneTransitionTimerPolicyStatus": "undecided_no_pause_or_reset_assumed",
+      "presentation": "remaining_time_visual_hud_proposal_no_new_warning_sfx_confirmed"
+    },
+    "sameSceneLeaveBehindCondition": "only_while_downed_player_has_not_timed_out_or_team_failed",
+    "onAnyPlayerBleedOut": "dead_then_immediate_mission_failure"
+  },
+  "killCreditPolicy": {
+    "teamMusicCounter": "one_per_unique_player_caused_monster_death_in_normal_maps",
+    "personalResult": "last_hit_player",
+    "eligiblePlayerCauses": [
+      "rifle",
+      "shotgun",
+      "knife",
+      "player_thrown_explosive",
+      "player_triggered_map_explosive",
+      "player_cooperative_device"
+    ],
+    "explosiveSupportDoesNotConfirmNewWeaponFeature": true,
+    "cooperativeDeviceImplementation": "under_consideration_but_credit_rule_defined",
+    "playerTriggeredChainReaction": "propagate_authoritative_damage_owner_to_final_blow",
+    "unattributedEnvironmentDeath": "no_player_kill_credit",
+    "despawnOrDebugRemoval": "no_kill_or_rewards",
+    "monstersAffectedByTraps": false,
+    "forcedNormalMonsterRemoval": "recover_or_error_do_not_fake_kill_or_silent_clear"
+  },
+  "audioTransitionProfiles": {
+    "configurable": true,
+    "units": "seconds",
+    "profiles": {
+      "layer_change": {
+        "mode": "crossfade",
+        "fadeOutSeconds": 0.5,
+        "fadeInSeconds": 0.5
+      },
+      "combo_reset": {
+        "mode": "crossfade",
+        "fadeOutSeconds": 0.5,
+        "fadeInSeconds": 0.5
+      },
+      "map_change": {
+        "mode": "crossfade",
+        "fadeOutSeconds": 0.5,
+        "fadeInSeconds": 0.5
+      },
+      "downed_override": {
+        "mode": "crossfade",
+        "bgmFadeOutSeconds": 0.2,
+        "downedCueFadeInSeconds": 0.2
+      },
+      "revive_restore": {
+        "mode": "immediate_trigger_crossfade",
+        "downedCueFadeOutSeconds": 0.1,
+        "bgmFadeInSeconds": 0.1
+      },
+      "boss_phase_change": {
+        "mode": "crossfade",
+        "fadeOutSeconds": 0.5,
+        "fadeInSeconds": 0.5
+      }
+    },
+    "valueStatus": "revive_bgm_0_1_user_initial_all_other_durations_initial_test_values",
+    "singleSourceOfTruth": true
+  },
+  "campaignRoute": {
+    "source": "user_route_image_2026_12_11",
+    "supersedesEarlierNineRoomOutline": true,
+    "nodes": [
+      {
+        "label": "1-1",
+        "gimmick": "door_button_interaction"
+      },
+      {
+        "label": "1-2",
+        "gimmick": "elevator_interaction",
+        "nextTransfer": "cutscene_scene_change_status_undecided"
+      },
+      {
+        "label": "B1-1",
+        "gimmick": "simultaneous_pressure_plates"
+      },
+      {
+        "label": "B1-2",
+        "gimmick": "elevator_power_supply",
+        "nextTransfer": "scene_change_cutscene_undecided"
+      },
+      {
+        "label": "B2-1",
+        "gimmick": null,
+        "status": "one_cooperative_element_undecided"
+      },
+      {
+        "label": "B2-2",
+        "role": "mid_boss",
+        "gimmick": null,
+        "status": "one_cooperative_element_undecided"
+      },
+      {
+        "label": "B2-3",
+        "gimmick": "elevator_details_undecided",
+        "nextTransfer": "scene_change_cutscene_undecided"
+      },
+      {
+        "label": "Boss",
+        "musicMode": "boss_phase"
+      }
+    ],
+    "actualMapIdsAndSceneFileBoundaries": null
+  }
+}

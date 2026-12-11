@@ -107,7 +107,7 @@ Assets/3.Script/
 | Mirror 메시지(`NetworkMessage`) 구조체 | Shared | 양쪽이 같은 형식으로 직렬화해야 함 |
 | `NetworkBehaviour`와 `SyncVar` 등 동기화 상태 | Shared | Mirror는 양쪽 프리팹의 NetworkBehaviour 구성이 같아야 함 |
 | 전투 계산, 피해 판정, 승패 결정, 전투 난수 | Server | 규칙 3: 전투 계산은 전투 서버만 |
-| 맵 원본(`MapInfo`) 보관, 숨길 정보 판단 | Server | 규칙 2: 전투 서버가 맵의 권한자 |
+| 맵 원본(`MapDefinition`) 보관, 숨길 정보 판단 | Server | 규칙 2: 전투 서버가 맵의 권한자 |
 | 내부 API 호출, 내부 키 | Server | 클라이언트 빌드에 들어가면 안 됨 |
 | 방·초대 API 호출, UI, 입력, 연출 | Client | 서버 빌드에 불필요 |
 
@@ -220,13 +220,18 @@ sequenceDiagram
     participant C as 클라이언트 (A, B)
     participant B as 전투 서버
     participant M as N3_Server
+    Note over M: 방장 /rooms/start: 시드 생성, 맵 선택
+    M->>B: POST /battles/setup (7780)<br/>BattleSetup{room_id, player_ids, room_no, seed, map_data, map_sha256}
+    B->>B: sha256·명단·시드·맵 확인 후 방 준비
+    B-->>M: BattleSetupAck{room_id, map_sha256}
+    M->>M: ack 가 보낸 값과 같으면 STARTED (아니면 재시도, 끝내 실패하면 503·WAITING)
     C->>M: /rooms/mine 폴링
     M-->>C: Room STARTED (맵 없음)
     C->>B: Mirror 접속 (KCP)
-    C->>B: JoinBattle{room_id, player_id}
-    alt 이 방의 첫 접속
+    C->>B: JoinBattle{ticket}
+    opt 전투 서버가 모르는 방 (재시작 등, 예비 경로)
         B->>M: POST /internal/battles/setup<br/>BattleSetupRequest{room_id}
-        M-->>B: BattleSetup{room_id, player_ids, map}
+        M-->>B: 같은 BattleSetup (같은 확인, 틀리면 한 번 더 받음)
     end
     B->>B: player_id가 player_ids에 있는지 확인
     B-->>C: 입장 수락 또는 거절 후 끊기
@@ -269,7 +274,7 @@ sequenceDiagram
   3. 만료·발급 시각 (서버 사이 시계 차이 30초 허용)
   4. `ticket_id`를 이미 썼는지 (만료될 때까지 기억)
 - 연결 보호: 접속 후 10초 안에 입장이 끝나지 않으면 끊습니다 (클라이언트가 입장권을 받는 시간 포함). 입장 요청은 1024바이트까지, 한 연결에서 한 번씩만 처리합니다 (처리 중에 또 온 요청은 무시).
-- 그다음 방마다 처음 한 번 `/internal/battles/setup`을 부르고 결과를 메모리에 보관합니다. 같은 방의 두 번째 입장자는 보관한 값으로 확인합니다.
+- 그다음 방이 준비돼 있는지 봅니다. 보통은 방 시작 때 메인 서버가 밀어 넣어 이미 있습니다. 없으면(전투 서버 재시작 등) 방마다 처음 한 번 `/internal/battles/setup`으로 가져옵니다.
 - 입장권의 `player_id`가 `player_ids`에 없거나, 이미 같은 `player_id`가 접속해 있으면 거절합니다. 클라이언트가 보낸 아이디는 따로 믿지 않습니다.
 - **2인 전용**: 한 방에는 메인 서버 명단의 두 사람만 들어옵니다. 명단이 정확히 2명(빈 아이디·중복 없음)이 아니면 전투 서버는 방을 만들지 않고 거절합니다 (`BattleRoom.Capacity`). 메인 서버도 2명이 찬 방의 입장(400), 시작된 방의 입장(404), 참가자가 아닌 사람의 입장권 요청(404)을 막습니다.
 - 전투 서버에는 공개키만 있습니다. 비밀키(`BATTLE_TICKET_SIGNING_KEY`)는 메인 서버에만 있어 전투 서버가 털려도 입장권을 만들 수 없습니다. Ed25519 확인은 Mirror에 포함된 BouncyCastle(`Mirror.BouncyCastle.Cryptography.dll`)을 씁니다.
@@ -279,9 +284,28 @@ sequenceDiagram
 
 모든 요청은 `POST`, 본문은 Protobuf 바이너리, `content-type: application/x-protobuf`, 헤더 `x-internal-key`입니다.
 
+**메인 서버 → 전투 서버: 전투 정보 밀어 넣기** (`POST /battles/setup`, 전투 서버 `Server/SetupReceiver.cs`, 메인 서버 `src/battle/setupPush.ts`)
+
+전투 서버가 확인하는 것 (`Server/BattleSetupCheck.cs`): `sha256(map_data) == map_sha256`, `map_data`가 `MapDefinition`으로 읽히고 `map_id`가 있음, 명단이 서로 다른 2명, `seed != 0`, `room_id` 있음.
+
+| 전투 서버 응답 | 언제 | 메인 서버 동작 |
+| --- | --- | --- |
+| 200 `BattleSetupAck` | 확인 통과, 방 준비 (같은 내용 재전송도 200) | ack 의 `room_id`·`map_sha256`이 보낸 값과 같으면 STARTED. 다르면 전달 중 손상으로 보고 재시도 |
+| 400 | 본문이 `BattleSetup`이 아님, 위 확인 실패 | 재시도하지 않음. 503, 방은 WAITING |
+| 401 | 내부 키 없음/다름 | 재시도하지 않음 (설정 오류 로그). 503 |
+| 409 | 같은 방이 다른 내용으로 이미 진행 중 (누가 입장함) | 재시도하지 않음. 503 |
+| 413 | 본문이 너무 큼 (맵 512KB 초과) | 재시도하지 않음. 503 |
+| 429, 5xx, 연결 실패, 1.5초 안에 응답 없음 | | 0.3초, 1초 뒤 재시도 (모두 3번, 최악 약 6초). 끝내 실패하면 503 |
+
+- 같은 방을 다른 내용으로 다시 받았는데 아직 아무도 들어오지 않았으면 새 내용으로 바꿉니다 (메인 서버 실패 → 방장이 다시 시작 → 새 시드).
+- 메인 서버에 `BATTLE_SERVER_URL`이 비어 있으면 밀어 넣지 않습니다 (전투 서버 없는 개발). 이때는 아래 예비 경로만 씁니다.
+
+**전투 서버 → 메인 서버**
+
 | 호출 | 응답 | 전투 서버 동작 |
 | --- | --- | --- |
-| setup | 200 `BattleSetup` | 보관 후 입장 확인 진행 |
+| setup (예비) | 200 `BattleSetup` | 위와 같은 확인. 틀리면 한 번 더 받고, 그래도 틀리면 입장 거절(SERVER_ERROR). 맞으면 방 준비 후 입장 확인 진행 |
+| setup (예비) | 200 인데 읽을 수 없음 | 연결 실패와 같이 재시도 |
 | setup | 404 | 시작된 방이 아님(없거나 1시간 경과). 입장 거절 |
 | setup | 401 | 서버 설정 오류. 오류 로그 남기고 입장 거절 (재시도하지 않음) |
 | setup | 5xx, 연결 실패 | 짧은 간격으로 몇 번 재시도, 계속 실패하면 입장 거절 |
@@ -290,14 +314,15 @@ sequenceDiagram
 | result | 404 | 방이 이미 정리됨(시작 후 1시간 경과 등). 오류 로그 |
 | result | 5xx, 연결 실패 | **같은 내용으로** 재시도. 메인 서버가 같은 결과 재전송을 204로 처리하므로 안전 |
 
-- 맵은 `BattleSetup.map`으로만 받습니다. 시드는 받지도 만들지도 않습니다 (규칙 1, 2).
-- 전투 중 난수는 전투 서버가 자체 생성합니다 (규칙 3).
+- 맵은 `BattleSetup.map_data`(바이트)로만 받습니다. 시드로 맵을 다시 만들지 않습니다 (규칙 2).
+- 판 안의 무작위 요소는 `BattleSetup.seed`로 시작한 `BattleRoom.Random`으로 정합니다 (같은 시드면 같은 순서, 버그 재현용).
 - 전투는 시작 후 1시간 안에 끝나야 합니다. 넘기면 메인 서버가 방을 지워 결과 보고가 404가 됩니다.
 
 ### 5.3 맵 전달
 
-- 맵 구조는 `MapInfo`(Protobuf)가 기준입니다. 메인 서버와 전투 서버 모두 `MapInfo`를 그대로 쓰고, 파일이나 MongoDB로 관리할 때만 `MapInfo`의 JSON 형태로 둡니다. 맵 템플릿 같은 원본 데이터 테이블도 해당 `.proto` 메시지의 JSON 파일로 둡니다.
-- 전투 서버는 받은 `MapInfo`를 그대로 넘기지 않고, 클라이언트에 필요한 부분만 Mirror 메시지로 보냅니다. 숨길 정보(함정, 스폰 위치 등)는 필요할 때 보냅니다.
+- 맵 구조는 `MapDefinition`(`proto/n3/v1/map.proto`, 2026-12-11 확정 기획 JSON 기준)입니다. 기획 원본은 `content/n3.v1.MapDefinition/*.json`(그 메시지의 JSON 형태)이고, 없는 키·틀린 형식이 있으면 메인 서버가 시작되지 않습니다.
+- 전투 서버의 맵 사용: `BattleRoom.Map`(읽은 `MapDefinition`), `BattleRoom.Setup.RoomNo`/`Seed`, `BattleRoom.Random`. 전투 담당은 이것으로 맵 구성과 웨이브 진행을 만듭니다.
+- 클라이언트에는 `BattleStart.map_data`/`map_sha256`으로 같은 바이트를 보내고, 클라이언트도 해시를 확인합니다 (`BattleClient.LatestMap`). 숨길 정보가 생기면 그때 클라이언트용 메시지를 따로 정합니다.
 - `map.proto` 내용은 기획 후 확정이므로 맵 메시지 형식도 그때 정합니다.
 
 ### 5.4 끊김 (임시 규칙)
@@ -362,8 +387,8 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    J[GRAFTWAKE/Content/<br/>n3.v1.MapInfo/forest.json] -->|에디터 플레이| E[ContentStore.Load<br/>JSON을 바로 읽음]
-    J -->|빌드 직전 ContentBuilder| P[StreamingAssets/Content/<br/>n3.v1.MapInfo/forest.pb]
+    J[GRAFTWAKE/Content/<br/>n3.v1.MapDefinition/stage_01_01.json] -->|에디터 플레이| E[ContentStore.Load<br/>JSON을 바로 읽음]
+    J -->|빌드 직전 ContentBuilder| P[StreamingAssets/Content/<br/>n3.v1.MapDefinition/stage_01_01.pb]
     P -->|빌드 결과에서| R[ContentStore.Load<br/>바이너리를 읽음]
     P -.빌드 후 삭제.-> X[작업 폴더에 남기지 않음]
 ```
@@ -371,7 +396,7 @@ flowchart LR
 - 원본 위치: `GRAFTWAKE/Content/<메시지 전체 이름>/<이름>.json`. Assets 밖이라 JSON 자체는 빌드에 들어가지 않습니다. 작성 규칙은 `Content/README.md`.
 - 빌드: `ContentBuilder`(`IPreprocessBuildWithReport`)가 모든 JSON을 해당 메시지로 읽어 `.pb`로 저장하고, 빌드가 끝나면 지웁니다. 클라이언트·전투 서버, 로컬·CI 빌드 모두 같은 단계를 거칩니다.
 - 검사: `.proto`에 없는 필드, 잘못된 값, 메시지 이름이 아닌 폴더가 있으면 **빌드를 실패**시키고 파일 이름을 알려줍니다. Unity 메뉴 **N3 > 콘텐츠 > JSON 검사**로 빌드 없이 확인할 수 있습니다.
-- 읽기: `ContentStore.Load<MapInfo>("forest")`. 에디터에서는 JSON, 빌드에서는 `.pb`를 읽으므로 호출 코드는 같습니다.
+- 읽기: `ContentStore.Load<MapDefinition>("stage_01_01")`. 에디터에서는 JSON, 빌드에서는 `.pb`를 읽으므로 호출 코드는 같습니다.
 - 메인 서버가 쓰는 기획 콘텐츠(맵·스테이지·웨이브 등)는 **N3_Server `content/`**에 같은 규칙으로 둡니다 (2026-12-08 결정). 메인 서버가 시작할 때 읽고 검사하며, 매칭 성공 시 가공해 `BattleSetup.map`으로 전투 서버에 보냅니다. 전투 서버는 이 데이터를 자기 빌드에 따로 두지 않습니다. 작성 규칙: N3_Server `content/README.md`.
 
 ## 7. 빌드와 Docker 배치

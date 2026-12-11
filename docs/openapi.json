@@ -364,7 +364,7 @@
           "rooms"
         ],
         "summary": "방장 전용 게임 시작",
-        "description": "서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 STARTED 로 바꾸고 맵을 한 번 생성한다. 이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다 (중복 요청 안전). 응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 room_id 로 전투 서버에 접속해 맵을 받는다. 전투 서버는 `/internal/battles/setup` 으로 맵을 받고, 끝나면 `/internal/battles/result` 로 보고한다.",
+        "description": "서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 시드를 만들고 맵을 고른다. 그 다음 전투 서버로 전투 정보(`n3.v1.BattleSetup`: 참가자, 방 번호, 시드, 맵 바이트와 sha256)를 밀어 넣고, 전투 서버가 같은 해시로 확인(ack)하면 STARTED 로 바꾼다 (보통 수십 ms, 재시도 포함 최대 약 6초). 이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다. 보내는 중에 온 요청은 같은 결과를 기다린다. 응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 전투 서버에 접속해 맵을 받는다.",
         "security": [
           {
             "accessToken": []
@@ -413,6 +413,16 @@
           },
           "409": {
             "description": "Conflict: 정원 미달 (방장 혼자) / 입장 유저가 준비하지 않음 (미준비, 준비 취소, 퇴장 직후)",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: 전투 서버에 전투 정보를 넘기지 못함 (`BATTLE_SERVER_UNAVAILABLE`). 방은 WAITING 으로 돌아가며, 잠시 뒤 다시 시작하면 된다",
             "content": {
               "application/x-protobuf": {
                 "schema": {
@@ -710,6 +720,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service Unavailable: 전투 서버에 전투 정보를 넘기지 못함 (`BATTLE_SERVER_UNAVAILABLE`). 방은 지워지며, 다시 초대하면 된다",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "$ref": "#/components/schemas/n3.v1.ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -719,8 +739,8 @@
         "tags": [
           "internal"
         ],
-        "summary": "[전투 서버] 참가자 명단과 맵 조회 (맵의 유일한 전달 경로)",
-        "description": "**요청 예시** `n3.v1.BattleSetupRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `0a 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleSetupRequest n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3001/internal/battles/setup \\\n  | npx protoc -I proto --decode=n3.v1.BattleSetup n3/v1/internal.proto\n```",
+        "summary": "[전투 서버] 전투 정보 다시 받기 (예비 경로)",
+        "description": "보통은 방이 시작될 때 메인 서버가 전투 서버 `POST /battles/setup` 으로 같은 `BattleSetup` 을 밀어 넣는다. 이 API 는 전투 서버가 모르는 방으로 입장 요청이 왔을 때(전투 서버 재시작, `BATTLE_SERVER_URL` 을 비운 개발 환경) 쓴다. 받은 쪽은 sha256(map_data) == map_sha256 을 확인한다.\n\n**요청 예시** `n3.v1.BattleSetupRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `0a 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleSetupRequest n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3001/internal/battles/setup \\\n  | npx protoc -I proto --decode=n3.v1.BattleSetup n3/v1/internal.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.BattleSetupRequest` 바이너리",
@@ -871,9 +891,10 @@
           "ERROR_CODE_UNAUTHORIZED",
           "ERROR_CODE_NOT_FOUND",
           "ERROR_CODE_INTERNAL",
-          "ERROR_CODE_TOO_MANY_REQUESTS"
+          "ERROR_CODE_TOO_MANY_REQUESTS",
+          "ERROR_CODE_BATTLE_SERVER_UNAVAILABLE"
         ],
-        "description": "enum n3.v1.ErrorCode: ERROR_CODE_UNSPECIFIED=0, ERROR_CODE_BAD_REQUEST=1, ERROR_CODE_UNAUTHORIZED=2, ERROR_CODE_NOT_FOUND=3, ERROR_CODE_INTERNAL=4, ERROR_CODE_TOO_MANY_REQUESTS=5"
+        "description": "enum n3.v1.ErrorCode: ERROR_CODE_UNSPECIFIED=0, ERROR_CODE_BAD_REQUEST=1, ERROR_CODE_UNAUTHORIZED=2, ERROR_CODE_NOT_FOUND=3, ERROR_CODE_INTERNAL=4, ERROR_CODE_TOO_MANY_REQUESTS=5, ERROR_CODE_BATTLE_SERVER_UNAVAILABLE=6"
       },
       "n3.v1.HealthResponse": {
         "type": "object",
@@ -1195,187 +1216,33 @@
             },
             "description": "field 2"
           },
-          "map": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/n3.v1.MapInfo"
-              }
-            ],
-            "description": "field 4"
+          "room_no": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 5"
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 6"
+          },
+          "map_data": {
+            "type": "string",
+            "format": "byte",
+            "description": "field 7"
+          },
+          "map_sha256": {
+            "type": "string",
+            "format": "byte",
+            "description": "field 8"
+          },
+          "started_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "field 9"
           }
         },
         "x-protobuf-message": "n3.v1.BattleSetup"
-      },
-      "n3.v1.MapInfo": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.MapInfo` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "map_id": {
-            "type": "string",
-            "description": "field 1"
-          },
-          "map_name": {
-            "type": "string",
-            "description": "field 2"
-          },
-          "wave_count": {
-            "type": "integer",
-            "format": "int32",
-            "description": "field 3"
-          },
-          "bgm": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/n3.v1.BgmSet"
-              }
-            ],
-            "description": "field 4"
-          },
-          "map_changes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/n3.v1.MapChange"
-            },
-            "description": "field 5"
-          },
-          "waves": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/n3.v1.Wave"
-            },
-            "description": "field 6"
-          }
-        },
-        "x-protobuf-message": "n3.v1.MapInfo"
-      },
-      "n3.v1.BgmSet": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.BgmSet` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "list": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/n3.v1.BgmTrack"
-            },
-            "description": "field 1"
-          }
-        },
-        "x-protobuf-message": "n3.v1.BgmSet"
-      },
-      "n3.v1.BgmTrack": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.BgmTrack` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "address": {
-            "type": "string",
-            "description": "field 1"
-          }
-        },
-        "x-protobuf-message": "n3.v1.BgmTrack"
-      },
-      "n3.v1.MapChange": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.MapChange` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "wave_number": {
-            "type": "integer",
-            "format": "int32",
-            "description": "field 1"
-          },
-          "timing": {
-            "type": "string",
-            "description": "field 2"
-          },
-          "action": {
-            "type": "string",
-            "description": "field 3"
-          },
-          "target_name": {
-            "type": "string",
-            "description": "field 4"
-          }
-        },
-        "x-protobuf-message": "n3.v1.MapChange"
-      },
-      "n3.v1.Wave": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.Wave` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "wave_number": {
-            "type": "integer",
-            "format": "int32",
-            "description": "field 1"
-          },
-          "monsters": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/n3.v1.MonsterSpawn"
-            },
-            "description": "field 2"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/n3.v1.ItemSpawnGroup"
-            },
-            "description": "field 3"
-          }
-        },
-        "x-protobuf-message": "n3.v1.Wave"
-      },
-      "n3.v1.MonsterSpawn": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.MonsterSpawn` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "monster_type": {
-            "type": "string",
-            "description": "field 1"
-          },
-          "spawn_count": {
-            "type": "integer",
-            "format": "int32",
-            "description": "field 2"
-          },
-          "anchor_name": {
-            "type": "string",
-            "description": "field 3"
-          }
-        },
-        "x-protobuf-message": "n3.v1.MonsterSpawn"
-      },
-      "n3.v1.ItemSpawnGroup": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.ItemSpawnGroup` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "item_type": {
-            "type": "string",
-            "description": "field 1"
-          },
-          "spawns": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/n3.v1.ItemSpawn"
-            },
-            "description": "field 2"
-          }
-        },
-        "x-protobuf-message": "n3.v1.ItemSpawnGroup"
-      },
-      "n3.v1.ItemSpawn": {
-        "type": "object",
-        "description": "protobuf message `n3.v1.ItemSpawn` (proto/n3/v1/map.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
-        "properties": {
-          "anchor_name": {
-            "type": "string",
-            "description": "field 1"
-          },
-          "spawn_count": {
-            "type": "integer",
-            "format": "int32",
-            "description": "field 2"
-          }
-        },
-        "x-protobuf-message": "n3.v1.ItemSpawn"
       },
       "n3.v1.BattleResult": {
         "type": "object",

@@ -25,6 +25,9 @@ export const config = {
   mongoDb: process.env.MONGO_DB ?? 'n3',
   // 전투 동기화 서버와 공유하는 내부 API 키. 비어 있으면 내부 API는 모든 요청을 거부한다.
   internalApiKey: process.env.INTERNAL_API_KEY ?? '',
+  // 전투 서버 내부 주소 (예: http://battle:7780). 방이 시작되면 여기로 전투 정보를 밀어 넣는다 (src/battle/setupPush.ts).
+  // 비우면 보내지 않는다: 전투 서버가 첫 입장 때 /internal/battles/setup 으로 가져간다 (전투 서버 없는 개발·테스트)
+  battleServerUrl: (process.env.BATTLE_SERVER_URL ?? '').trim(),
   // 전투 입장권 서명 키 "<key_id>:<base64>". 비어 있으면 서버가 시작하지 않는다 (src/battle/tickets.ts)
   battleTicketSigningKey: process.env.BATTLE_TICKET_SIGNING_KEY ?? '',
   // 기획 콘텐츠(JSON) 폴더. 기본값: 저장소의 content/ (Docker 이미지에서는 /app/content)

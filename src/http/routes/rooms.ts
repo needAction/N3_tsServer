@@ -67,7 +67,8 @@ export async function roomRoutes(app: FastifyInstance): Promise<void> {
   );
 
   protoRoute(app, { path: '/rooms/start', response: RoomSchema }, async (_, req) => {
-    const room = rooms.startRoom(player(req));
+    // 전투 서버가 전투 정보를 확인해야 시작된다. 전달 실패 시 503 (방은 대기 상태)
+    const room = await rooms.startRoom(player(req));
     // 저장에 실패하면 500. 방은 메모리에서 시작된 상태이므로 방장이 다시 요청하면 같은 방으로 다시 저장한다
     await rooms.persistStartedRoom(room);
     return toRoom(room);
@@ -96,7 +97,7 @@ export async function roomRoutes(app: FastifyInstance): Promise<void> {
   }));
 
   protoRoute(app, { path: '/invites/accept', request: AcceptInviteRequestSchema, response: RoomSchema }, async ({ inviteId }, req) => {
-    const room = rooms.acceptInvite(player(req), inviteId);
+    const room = await rooms.acceptInvite(player(req), inviteId);
     await rooms.persistStartedRoom(room);
     return toRoom(room);
   });

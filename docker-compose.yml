@@ -12,6 +12,8 @@ services:
       MONGO_DB: ${MONGO_DB:-n3}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?.env 에 INTERNAL_API_KEY 를 넣으세요 (기본값 없음)}
       BATTLE_TICKET_SIGNING_KEY: ${BATTLE_TICKET_SIGNING_KEY:?npm run keys:battle-ticket 으로 .env 에 입장권 키를 만드세요}
+      # 방 시작 시 전투 정보를 밀어 넣을 전투 서버 내부 주소. 전투 서버 없이 로비만 시험할 때는 .env 에 BATTLE_SERVER_URL= (빈 값)
+      BATTLE_SERVER_URL: ${BATTLE_SERVER_URL-http://battle:7780}
       DOCS_ENABLED: ${DOCS_ENABLED:-true} # 이미지는 NODE_ENV=production 이라 로컬 Docker 에서만 /docs 를 켠다
     depends_on:
       mongo:
@@ -37,6 +39,7 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?.env 에 INTERNAL_API_KEY 를 넣으세요 (기본값 없음)}   # server 와 같은 표현이라 항상 같은 값
       BATTLE_TICKET_PUBLIC_KEYS: ${BATTLE_TICKET_PUBLIC_KEYS:?npm run keys:battle-ticket 으로 .env 에 입장권 키를 만드세요}
       BATTLE_PORT: 7777
+      BATTLE_SETUP_PORT: 7780   # 메인 서버가 전투 정보를 밀어 넣는 내부 HTTP. publish 하지 않음 (Docker 네트워크 안의 server 만 부름)
       BATTLE_ROOM_WARN: 10
     depends_on:
       - server

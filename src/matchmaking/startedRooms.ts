@@ -1,20 +1,21 @@
-import { create, fromJson, toJson, type JsonValue } from '@bufbuild/protobuf';
-import type { Collection } from 'mongodb';
+import { Binary, type Collection } from 'mongodb';
 import { getDb } from '../db/mongo.js';
-import { MapInfoSchema } from '../generated/n3/v1/map_pb.js';
+import { battleMap } from './map.js';
 import { BATTLE_TIMEOUT_MS, restoreStartedRoom, type Room, type StartedRoomStore } from './rooms.js';
 
 // MongoDB started_rooms: 시작됐지만 아직 결과가 오지 않은 방.
 // 메인 서버를 다시 시작해도 전투 서버의 setup·결과 보고가 이어지게 한다 (docs/DEPLOYMENT.md 3.1).
 // - 방이 시작될 때 저장, 결과가 저장되면 삭제
 // - 결과가 오지 않으면 expiresAt(시작 + 1시간)에 MongoDB 가 자동 삭제 (TTL 인덱스)
-// - 맵은 MapInfo 의 JSON 형태로 저장 (README 데이터 포맷)
+// - 맵은 전투 서버에 보낸 MapDefinition 바이트 그대로 저장한다. 다시 읽어도 바이트·sha256 이 같아 전투 서버가 같은 맵으로 확인한다
 export interface StartedRoomDoc {
   _id: string; // roomId
+  roomNo: number;
   hostId: string;
   playerIds: string[];
-  seed: number; // 결과 저장(battle_results) 때 함께 남긴다. 서버 밖으로 나가지 않음
-  map: JsonValue; // n3.v1.MapInfo JSON
+  seed: number; // 전투 서버에 보낸 시드. 결과 저장(battle_results) 때 함께 남긴다
+  mapId: string;
+  mapData: Binary; // n3.v1.MapDefinition 바이트
   startedAt: Date;
   expiresAt: Date;
 }
@@ -28,10 +29,12 @@ export function mongoStartedRoomStore(rooms: () => Collection<StartedRoomDoc> = 
     async save(room: Room) {
       const doc: StartedRoomDoc = {
         _id: room.roomId,
+        roomNo: room.roomNo,
         hostId: room.hostId,
         playerIds: room.playerIds,
         seed: room.seed,
-        map: toJson(MapInfoSchema, create(MapInfoSchema, room.map ?? {})),
+        mapId: room.map?.mapId ?? '',
+        mapData: new Binary(room.map?.data ?? new Uint8Array()),
         startedAt: new Date(room.startedAt),
         expiresAt: new Date(room.startedAt + BATTLE_TIMEOUT_MS),
       };
@@ -58,10 +61,11 @@ export async function restoreStartedRooms(
   for (const doc of docs) {
     restoreStartedRoom({
       roomId: doc._id,
+      roomNo: doc.roomNo ?? 0,
       hostId: doc.hostId,
       playerIds: doc.playerIds,
       seed: doc.seed,
-      map: fromJson(MapInfoSchema, doc.map),
+      map: battleMap(doc.mapData ? new Uint8Array(doc.mapData.buffer) : new Uint8Array(), doc.mapId ?? ''),
       startedAt: doc.startedAt.getTime(),
     });
   }

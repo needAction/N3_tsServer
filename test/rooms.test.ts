@@ -174,7 +174,8 @@ describe('2인 커스텀 룸 시작 규칙', () => {
     const { status, setup } = await battleSetup(roomId);
     assert.equal(status, 200);
     assert.deepEqual(setup!.playerIds, [a, b]);
-    assert.ok(setup!.map, 'map must be delivered to the battle server');
+    assert.ok(setup!.seed > 0, 'seed must be delivered to the battle server');
+    assert.equal(setup!.mapSha256.length, 32, 'map hash must be delivered to the battle server');
     assert.ok(rooms.getStartedRoom(roomId).map, 'map must be generated');
   });
 
