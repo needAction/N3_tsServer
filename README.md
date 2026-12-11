@@ -18,6 +18,7 @@ N3_project/             ← 공통 상위 폴더
 - 클라이언트와 전투 서버는 GRAFTWAKE 한 프로젝트에서 따로 빌드합니다 (클라이언트: Windows, 전투 서버: Linux Dedicated Server → Docker).
 - 프로젝트 전체 구조 그림은 [N3 전체 구조](docs/ARCHITECTURE.md)를 봅니다.
 - 코드 경계, 접속 설정, 연결 흐름은 [전투 서버·클라이언트 설계](docs/BATTLE_SERVER_DESIGN.md)를 봅니다.
+- 방 시작 때 맵·시드·참가자를 전투 서버로 보내는 방식과 이유, 테스트 방법은 [맵 데이터 전투 서버 전달](docs/BATTLE_SETUP_PUSH.md)을 봅니다.
 - Protobuf 공용 정의는 지금은 이 저장소 `proto/`에 있습니다. 필요해지면 별도 저장소 `N3_Protocol`로 분리합니다.
 
 세 프로그램은 **각각 독립적으로** 실행되고, 정해진 API로만 통신합니다.
@@ -188,7 +189,7 @@ echo 'room_id: "ROOM_ID"' \
 | POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 예비 경로: 밀어 넣기를 받지 못한 방의 전투 정보 다시 받기 (밀어 넣기와 같은 내용) |
 | POST | `/internal/battles/result` | `BattleResult` → 204 | 전투 결과 보고. MongoDB `battle_results`에 저장하고 방을 정리 |
 
-- 반대 방향(메인 서버 → 전투 서버)은 전투 서버의 `POST /battles/setup`(`BattleSetup` → `BattleSetupAck`)입니다. 응답별 처리는 `src/battle/setupPush.ts` 주석과 docs/BATTLE_SERVER_DESIGN.md 5.2.
+- 반대 방향(메인 서버 → 전투 서버)은 전투 서버의 `POST /battles/setup`(`BattleSetup` → `BattleSetupAck`)입니다. 흐름·응답별 처리·테스트 방법은 [docs/BATTLE_SETUP_PUSH.md](docs/BATTLE_SETUP_PUSH.md).
 - 시드와 맵 ID는 `battle_results`에도 저장됩니다 (버그 재현 시 같은 판을 다시 만들기 위함).
 - 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다.
 - 결과는 방마다 한 건만 저장됩니다(`_id` = `room_id`). 이미 저장된 방에 **같은 결과**(승자 집합이 같음, 순서 무관)를 다시 보내면 204, **다른 결과**를 보내면 409.

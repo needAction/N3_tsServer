@@ -282,6 +282,8 @@ sequenceDiagram
 
 ### 5.2 내부 API 호출 규칙
 
+> 밀어 넣기의 설계 이유, 전투 담당자가 쓰는 값, 테스트 가이드: [BATTLE_SETUP_PUSH.md](BATTLE_SETUP_PUSH.md)
+
 모든 요청은 `POST`, 본문은 Protobuf 바이너리, `content-type: application/x-protobuf`, 헤더 `x-internal-key`입니다.
 
 **메인 서버 → 전투 서버: 전투 정보 밀어 넣기** (`POST /battles/setup`, 전투 서버 `Server/SetupReceiver.cs`, 메인 서버 `src/battle/setupPush.ts`)
