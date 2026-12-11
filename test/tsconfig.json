@@ -1,0 +1,10 @@
+{
+  // 에디터(VS Code) 타입 검사 전용. 빌드(npm run build)는 루트 tsconfig.json 으로 src/ 만 컴파일한다.
+  // 이 폴더의 .ts 는 tsx 로 바로 실행하므로 결과물을 만들지 않는다 (noEmit).
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true
+  },
+  "include": ["**/*.ts", "../src"]
+}
