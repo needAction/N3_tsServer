@@ -281,6 +281,31 @@ describe('전투 입장권 (/rooms/battle-ticket)', () => {
     assert.equal(verify(null, forged, testKey.publicKey, t.signature), false);
   });
 
+  test('전투 중 메인 서버로 요청이 없어도 시작된 방에 남아 입장권을 다시 받는다 (전투 서버 재시작 대비)', async () => {
+    const { a, b, roomId } = await twoPlayers();
+    await ok('/rooms/ready', b, { ready: true });
+    await ok('/rooms/start', a);
+
+    rooms.touch(undefined, Date.now() + 16_000); // 접속 끊김 기준(15초) 넘게 아무 요청 없음
+    for (const p of [a, b]) {
+      assert.equal((await ok('/rooms/mine', p)).roomId, roomId);
+      assert.equal((await ticket(p)).statusCode, 200);
+    }
+  });
+
+  test('대기 중인 방은 요청이 끊기면 내보낸다 (입장 유저 퇴장, 방장이면 방 삭제)', async () => {
+    const { a, b, roomId } = await twoPlayers();
+    await ok('/rooms/mine', a);
+    rooms.touch(a, Date.now() + 16_000); // a 만 계속 요청, b 는 끊김
+    const room = await ok('/rooms/mine', a);
+    assert.deepEqual(room.members.map((m) => m.playerId), [a]);
+    assert.equal((await asPlayer(app, b, '/rooms/mine')).statusCode, 404);
+
+    rooms.touch(undefined, Date.now() + 32_000); // 방장도 끊김
+    assert.equal((await asPlayer(app, a, '/rooms/mine')).statusCode, 404);
+    assert.equal((await battleSetup(roomId)).status, 404);
+  });
+
   test('대기 중인 방 409, 방에 없음 404, 토큰 없음 401', async () => {
     const { a } = await twoPlayers();
     assert.equal((await ticket(a)).statusCode, 409);

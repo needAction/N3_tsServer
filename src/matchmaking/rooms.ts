@@ -127,7 +127,9 @@ export function touch(playerId?: string, now = Date.now()): void {
   for (const [id, t] of lastSeen) {
     if (now - t > PRESENCE_TIMEOUT_MS) {
       lastSeen.delete(id);
-      leaveRoom(id);
+      // 전투 중에는 메인 서버로 요청이 없으므로 시작된 방은 그대로 둔다 (전투 서버 재시작 뒤 입장권을 다시 받아야 함).
+      // 시작된 방은 전투 결과나 BATTLE_TIMEOUT_MS 로 정리된다.
+      if (findRoom(id)?.state === 'waiting') leaveRoom(id);
     }
   }
   for (const room of rooms.values()) {
