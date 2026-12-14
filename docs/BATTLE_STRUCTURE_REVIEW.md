@@ -2,9 +2,27 @@
 
 > 2026-12-14, 코드 대조 검토. 전투 구조 분석 요청서의 지적 사항을 실제 코드·맵 데이터와 비교한 결과입니다.
 > 구현은 하지 않았습니다. 이 문서는 "무엇이 맞고, 무엇이 틀렸고, 무엇부터 해야 하는지"만 정리합니다.
+> **2026-12-14 갱신**: 검토 뒤 반영된 작업을 [0. 진행 상황](#0-진행-상황-2026-12-14-갱신)에 정리하고, 2·3·5·6·7장에 반영 여부를 표시했습니다. 4장의 줄 번호는 검토 당시 기준입니다.
 
 대상 코드: `GRAFTWAKE/Assets/3.Script/` 아래 `Client/Battle/BattleWorld.cs`, `Client/Battle/BattleClient.cs`, `Client/Flow/SceneFlow.cs`, `Server/BattleServer.cs`, `Server/BattleRoom.cs`, `Server/BattleSetupCheck.cs`, `Server/ServerBattleAuthenticator.cs`
 대상 데이터: `N3_Server/proto/n3/v1/map.proto`, `battle.proto`, `content/n3.v1.MapDefinition/GRAFTWAKE_1-1_Runtime_DESIGN_PROPOSAL_v08.json`
+
+---
+
+## 0. 진행 상황 (2026-12-14 갱신)
+
+| 항목 | 상태 | 내용 | 커밋 |
+| --- | --- | --- | --- |
+| 씬 로드 순서 변경 (3.5) | ✅ 완료 | 접속 → BattleStart(맵 확인) → `guideReview.mapMetadata.sceneFile` 씬 → BattleWorld. 값이 비어 있으면 Stage1 기본 씬 | GRAFTWAKE `18361f7` |
+| 맵 확인 실패 시 서버에 알림 (3.6) | ✅ 완료 | 클라이언트가 `BattleReady{ok, reason}`로 성공·실패를 알림. 씬 준비는 5초 동안 다시 시도, 맵 데이터 오류는 바로 실패. 두 명 모두 ok여야 전투 시작, 실패·30초 무응답이면 방 전체 종료 | GRAFTWAKE `9518edd`(NYM, 해시 실패 시 종료) · `4a3b09e`, N3_Server `ba82add` |
+| 고정 Tick (3.4, 5-B) | ✅ 완료 | 초당 30스텝 고정 계산. 스냅샷 `tick` = 마지막 스텝 번호 (전송 횟수 아님) | GRAFTWAKE `9518edd` (NYM) |
+| 입력 순번 (5-A) | ✅ 완료 | `PlayerInput.seq` (optional). 늦게 온 입력·중복은 버림 | N3_Server `e1b0839`, GRAFTWAKE `9518edd` (NYM) |
+| 빌드 씬 목록 (5-C) | ✅ 완료 | Stage4 두 씬 추가 | GRAFTWAKE `f7c8139` |
+| 콘텐츠 반영 시점 맵 검사 (5-E) | 🟡 일부 | 메인 서버 콘텐츠 로드 때 검사 (`src/content/mapCheck.ts`). 전투 시작 시점(C#)은 아직 해시·파싱·map_id만 | N3_Server `f125c69` · `99f84ef` |
+| 결과 없이 끝난 전투 처리 (3.7 일부) | ✅ 완료 | 맵 로드 실패·전원 이탈은 전적 없이(협동 게임) 메인 서버에 무산 보고(`POST /internal/battles/abort`), 메인 서버는 방을 바로 지움 | GRAFTWAKE `345c717` · `fa41653`, N3_Server `0b8d784` |
+| 결과 보고 재시도 | ✅ 완료 | 1초 제한 × 3회, 응답을 받거나 실패하면 방 해제 | GRAFTWAKE `a26c740` |
+
+**남은 것**: 기획 값 채우기(①), 위치·영역 타입(②), 전투 시작 시점 맵 검사(③), 서버 맵 인스턴스·충돌(④·⑤), 웨이브·기믹·승패(⑥), 방별 NavMesh(5-D). 6장 그림 참고.
 
 ---
 
@@ -44,30 +62,33 @@ flowchart LR
     end
     subgraph Battle["전투 서버"]
         Check["BattleSetupCheck<br/>방·명단·시드·해시·크기"]
-        BRoom["BattleRoom<br/>빈 물리 씬"]
-        Sim["Simulate<br/>Vector3 누적 (deltaTime)"]
-        Finish["FinishAsync"]:::missing
+        BRoom["BattleRoom<br/>빈 물리 씬 · Loading → InBattle"]
+        Sim["Advance<br/>고정 30스텝, Vector3 누적"]
+        Finish["FinishAsync<br/>(승패 판정)"]:::missing
+        Abort["무산 보고<br/>맵 로드 실패 · 전원 이탈"]:::done
     end
     subgraph Client["클라이언트"]
-        Flow["SceneFlow<br/>Stage1 고정 로드"]
-        BC["BattleClient<br/>해시 확인"]
+        Flow["SceneFlow<br/>접속 → BattleStart → sceneFile 씬"]:::done
+        BC["BattleClient<br/>해시 확인 → BattleReady"]:::done
         BW["BattleWorld<br/>큐브 표시·입력 전송"]
     end
 
     Content --> Room -->|BattleSetup 밀어 넣기| Check --> BRoom --> Sim
-    Sim -->|Snapshot 20Hz| BC --> BW
-    BW -->|PlayerInput move_x, move_z| Sim
+    Sim -->|Snapshot 20Hz, tick = 스텝 번호| BC --> BW
+    BW -->|PlayerInput move_x, move_z, seq| Sim
+    BC -->|BattleReady ok/실패| BRoom
     Flow --> BC
     Sim -. 호출 경로 없음 .-> Finish
     Finish -. 결과 보고 .-> Main
+    BRoom --> Abort -->|/internal/battles/abort| Main
 
     MapInst["맵 인스턴스·충돌·NavMesh"]:::missing -.-> BRoom
-    Resolver["MapId → 씬 Resolver"]:::missing -.-> Flow
 
     classDef missing fill:#fde2e2,stroke:#c0392b,stroke-dasharray: 4 3,color:#7b241c
+    classDef done fill:#e3f4e1,stroke:#2e7d32
 ```
 
-빨간 점선 = 아직 없는 것.
+빨간 점선 = 아직 없는 것, 초록 = 검토 뒤 반영된 것 (2026-12-14).
 
 ---
 
@@ -140,14 +161,20 @@ sequenceDiagram
 
 **이유**: 씬을 고르는 시점에는 MapId를 모릅니다. 메인 서버 Room 응답에는 맵이 일부러 빠져 있습니다(테스트로 확인). Resolver만 만들어서는 안 되고, **접속 → BattleStart → 씬 로드**로 순서를 바꾸는 작업이 함께 필요합니다.
 
+> **반영됨 (GRAFTWAKE `18361f7`)**: 순서를 바꿨고, 씬은 `guideReview.mapMetadata.sceneFile` 값으로 고릅니다 (비어 있으면 Stage1 기본 씬). 서버 충돌 프리팹·표현 프리팹까지 고르는 Resolver(④)는 아직입니다.
+
 ### 3.6 [해결책 부족] 클라이언트 1번 "해시 실패해도 전투 활성화"
 
 맞습니다(`BattleClient.cs:191-193`, `_latestMap`이 null이어도 `_battleActive = true`).
 하지만 클라이언트만 활성화를 거부하면 서버는 계속 InBattle이고 그 플레이어는 가만히 서 있게 됩니다. **서버에 알리는 경로**(연결 종료 또는 새 실패 메시지)가 필요합니다.
 
+> **반영됨 (GRAFTWAKE `4a3b09e`, N3_Server `ba82add`)**: 새 메시지 `BattleReady{ok, reason}`. 서버는 전원 접속 후 `Loading` 상태로 두 명의 준비를 기다리고, 실패·30초 무응답이면 사유를 담은 `BattleEnd`를 보내고 방을 닫습니다. 메인 서버에는 무산을 보고합니다 (`0b8d784`).
+
 ### 3.7 [해결책 부족] 4단계 "승패 조건 구현, FinishAsync 연결"
 
 호출 경로가 없다는 지적은 맞습니다. 하지만 승리 조건이 `map_gimmick_solved_after_normal_waves_then_passage_available`로 몬스터·웨이브·기믹이 있어야 판정할 수 있고, 무승부 조건·제한 시간도 미정입니다(`drawCondition`, `timeLimitSeconds` 값 없음). 이 둘이 정해지고 몬스터·웨이브·기믹이 구현되기 전에는 시작할 수 없습니다.
+
+> **결정 (2026-12-14)**: 협동 게임이라 무승부·패배 전적은 쌓지 않습니다. 결과 없이 끝난 전투(맵 로드 실패, 전원 이탈)는 결과 보고 대신 무산 보고로 메인 서버의 방만 지웁니다. 승리 판정과 실패 조건(제한 시간 등)은 여전히 기획 확정 후입니다.
 
 ---
 
@@ -172,9 +199,9 @@ sequenceDiagram
 
 | # | 문제 | 근거 | 영향 |
 | --- | --- | --- | --- |
-| A | `PlayerInput`에 순번·tick 없음 | `battle.proto` (`move_x`, `move_z`만) | 입력을 "명령"으로 다루기·리플레이 불가 |
-| B | 스냅샷 `Tick`이 시뮬레이션 단계가 아니라 전송 횟수 | `BattleRoom.CreateSnapshot` `++Tick` | 고정 Tick 도입 시 정의를 바꿔야 함 |
-| C | Stage4 씬이 클라이언트 빌드 목록에 없음 | `Content/n3.v1.BuildScenes/client.json` | Resolver가 있어도 빌드에서 Stage4 로드 실패 |
+| A | `PlayerInput`에 순번·tick 없음 | `battle.proto` (`move_x`, `move_z`만) | 입력을 "명령"으로 다루기·리플레이 불가. **✅ 반영됨**: `optional uint32 seq` (N3_Server `e1b0839`, GRAFTWAKE `9518edd`) |
+| B | 스냅샷 `Tick`이 시뮬레이션 단계가 아니라 전송 횟수 | `BattleRoom.CreateSnapshot` `++Tick` | 고정 Tick 도입 시 정의를 바꿔야 함. **✅ 반영됨**: 초당 30스텝 고정 계산, `tick` = 마지막 스텝 번호 (GRAFTWAKE `9518edd`) |
+| C | Stage4 씬이 클라이언트 빌드 목록에 없음 | `Content/n3.v1.BuildScenes/client.json` | Resolver가 있어도 빌드에서 Stage4 로드 실패. **✅ 반영됨** (GRAFTWAKE `f7c8139`) |
 | D | NavMesh는 방(물리 씬)별로 분리되지 않음 | `LocalPhysicsMode`는 물리만 분리 | 같은 맵 방 여러 개가 같은 좌표면 NavMesh가 겹침 |
 | E | 맵 검증 시점이 늦음 | 전투 시작 때만 확인 | 콘텐츠 반영·CI 단계 검증이 필요. **2026-12-14 일부 반영**: 메인 서버 콘텐츠 로드 때 맵 내용 검사(`src/content/mapCheck.ts`, `content/README.md`). 지금 확인할 수 있는 값은 오류, 비어 있는 배치 값은 경고 |
 
@@ -184,17 +211,17 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    subgraph NOW["지금 바로 가능 (기획 결정 불필요)"]
+    subgraph NOW["지금 바로 가능 (기획 결정 불필요) - 모두 완료"]
         direction LR
-        N1["클라: 맵 확인 실패 시<br/>전투 비활성 + 서버에 알림"]
-        N2["서버: 고정 Tick<br/>(스냅샷 Tick 재정의)"]
-        N3["씬 로드 순서 변경<br/>접속 → BattleStart → 로드"]
-        N4["빌드 씬 목록 정리<br/>(Stage4 누락)"]
+        N1["클라: 맵 확인 실패 시<br/>전투 비활성 + 서버에 알림<br/>✅ BattleReady"]:::done
+        N2["서버: 고정 Tick<br/>(스냅샷 Tick 재정의)<br/>✅ 30스텝"]:::done
+        N3["씬 로드 순서 변경<br/>접속 → BattleStart → 로드<br/>✅"]:::done
+        N4["빌드 씬 목록 정리<br/>(Stage4 누락)<br/>✅"]:::done
     end
 
     P1["① 기획 값 채우기<br/>씬 · 시작 앵커 ID · 좌표 단위 · 스폰 앵커 ID<br/>(형식은 이미 있음)"]:::plan
     P2["② proto 변경<br/>위치·영역 타입 정하기 (Vec3, 영역 형식)<br/>필드 위치 결정 · PlayerInput 순번 추가"]
-    P3["③ 공유 MapValidator<br/>콘텐츠 반영 시점 + 전투 시작 시점"]
+    P3["③ 공유 MapValidator<br/>콘텐츠 반영 시점 ✅ + 전투 시작 시점"]:::partial
     P4["④ MapAssetResolver<br/>MapId → 씬·서버 충돌 프리팹·표현 프리팹"]
     P5["⑤ 시작 앵커 배치 · 충돌/이동 영역 판정"]
     P6["⑥ 웨이브 · 기믹 · 승패 → FinishAsync 연결"]:::plan
@@ -204,9 +231,11 @@ flowchart TB
     N2 --> P5
 
     classDef plan fill:#e8f0fe,stroke:#2c5aa0
+    classDef done fill:#e3f4e1,stroke:#2e7d32
+    classDef partial fill:#fff4d6,stroke:#b7950b
 ```
 
-파란 상자 = 기획 값이나 결정이 있어야 시작 가능.
+파란 상자 = 기획 값이나 결정이 있어야 시작 가능, 초록 = 완료, 노랑 = 일부 완료 (2026-12-14).
 
 ---
 
@@ -222,10 +251,12 @@ sequenceDiagram
     C->>S: 접속 (입장권 확인, 기존 그대로)
     S-->>C: BattleStart (맵 바이트·해시)
     C->>C: 해시 + MapValidator 확인
-    alt 확인 실패
-        C-->>S: 연결 종료 또는 실패 알림
-    else 확인 성공
-        C->>C: MapId로 씬/프리팹 로드 → MapLoaded
+    C->>C: MapId로 씬/프리팹 로드 (실패 시 5초 동안 다시 시도)
+    C-->>S: BattleReady{ok, reason}
+    alt 누군가 실패 또는 30초 무응답
+        S-->>C: BattleEnd{reason}
+        S->>M: 무산 보고 /internal/battles/abort (전적 없음)
+    else 두 명 모두 준비
         loop 고정 Tick
             C->>S: PlayerInput (순번 포함)
             S->>S: 입력 적용 → 충돌·영역 판정 → 상태 갱신
