@@ -45,6 +45,11 @@ export function checkMaps(entries: readonly MapCheckEntry[]): CheckResult {
         error(`playerCount(${count.min}~${count.max}) 에 전투 방 인원 ${BATTLE_ROOM_CAPACITY}명이 포함되지 않습니다`);
     }
 
+    // 시작 인원: 2인 협동이라 두 사람이 있어야 플레이·진행이 됨
+    const required = message.startPolicy?.requiredPlayers;
+    if (message.startPolicy && required !== BATTLE_ROOM_CAPACITY)
+      error(`startPolicy.requiredPlayers 가 ${required} 입니다 (전투 방 인원 ${BATTLE_ROOM_CAPACITY}명이어야 함)`);
+
     // ── 웨이브 ──
     const waves = message.spawnPolicy?.waves ?? [];
     waves.forEach((wave, i) => {

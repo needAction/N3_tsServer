@@ -560,7 +560,7 @@
   "updatedAt": "2026-12-11",
   "startPolicy": {
     "trigger": "first_living_player_enters_room_start_area",
-    "requiredPlayers": 1,
+    "requiredPlayers": 2,
     "firstWaveDelaySecondsConfigKey": "startDelaySeconds",
     "firstWaveDelayStatus": "retained_initial_test_value",
     "allowMovementBeforeStart": true,
