@@ -1,7 +1,7 @@
 // 기획 콘텐츠(content/*.json) 읽기·검사 테스트. DB 불필요.
 // 예시 메시지로 n3.v1.NetworkProfile(build.proto)을 쓴다. 기획 메시지가 생기면 그 메시지로 바꿔도 된다.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -78,5 +78,92 @@ describe('loadContent', () => {
       assert.ok(problems.some((p) => p.includes(name)), `${name} 누락:\n${problems.join('\n')}`);
     }
     assert.ok(!problems.some((p) => p.includes('ok.json')));
+  });
+});
+
+// 맵 내용 검사 (src/content/mapCheck.ts). 저장소의 실제 1-1 맵을 복사해 한 군데씩 바꿔 본다.
+describe('맵 콘텐츠 내용 검사', () => {
+  const MAP_DIR = 'n3.v1.MapDefinition';
+  type Json = Record<string, any>; // 실제 맵 JSON 을 고쳐 보기 위한 느슨한 타입
+
+  async function realMap(): Promise<Json> {
+    const files = (await readdir(join(config.contentDir, MAP_DIR))).filter((f) => f.endsWith('.json')).sort();
+    return JSON.parse(await readFile(join(config.contentDir, MAP_DIR, files[0]), 'utf8')) as Json;
+  }
+
+  /** 실제 맵을 고쳐서 검사한다 */
+  async function withMap(edit: (map: Json) => void, extra: Record<string, string> = {}) {
+    const map = await realMap();
+    edit(map);
+    return fixture({ [`${MAP_DIR}/map.json`]: JSON.stringify(map), ...extra });
+  }
+
+  test('지금 1-1 맵: 오류 없음, 정해지지 않은 배치 값은 경고로만 알린다', async () => {
+    const set = await loadContent(config.contentDir);
+    const text = set.warnings.join('\n');
+    for (const word of ['worldUnitToMeters', 'sceneFile', '시작 위치 A 의 anchorId', '시작 위치 B 의 position', 'walkableArea', 'blockedAndCollisionAreas', 'worldPositions', '임시 이름']) {
+      assert.ok(text.includes(word), `${word} 경고 누락:\n${text}`);
+    }
+  });
+
+  test('값을 채우면 그 경고가 사라진다', async () => {
+    const dir = await withMap((m) => {
+      const meta = m.guideReview.mapMetadata;
+      meta.sceneFile = { value: 'Assets/1.Scene/Stage1_Casting_Cathedral.unity', status: 'confirmed' };
+      meta.worldUnitToMeters = 1;
+      meta.playerStartLocations = [
+        { role: 'A', anchorId: 'Start_A', position: [0, 0, 0], status: 'confirmed' },
+        { role: 'B', anchorId: 'Start_B', position: [2, 0, 0], status: 'confirmed' },
+      ];
+      meta.walkableArea = { value: { polygons: [] }, status: 'confirmed' };
+      meta.blockedAndCollisionAreas = { value: { polygons: [] }, status: 'confirmed' };
+      m.spawnPolicy.anchorSelection.worldPositions = {};
+      m.objectivePressure.anchorIdsStatus = 'confirmed';
+    });
+    assert.deepEqual((await loadContent(dir)).warnings, []);
+  });
+
+  test('전투가 틀어지는 값은 오류로 모두 알려 준다', async () => {
+    const dir = await withMap((m) => {
+      m.guideReview.mapMetadata.mapId.value = 'other_map';
+      m.guideReview.mapMetadata.playerCount = { min: 3, max: 4, status: 'x' };
+      m.guideReview.mapMetadata.worldUnitToMeters = 0;
+      m.spawnPolicy.waves[1].waveNumber = 5;
+      m.spawnPolicy.waves[2].totalCount = 0;
+      m.validation.normalPlannedSpawnCount = 999;
+      m.guideReview.mapMetadata.playerStartLocations = [
+        { role: 'A', anchorId: 'S', status: '' },
+        { role: 'A', anchorId: 'S', status: '' },
+      ];
+      m.objectivePressure.spawnAnchorIds = ['P1', 'P1', ''];
+    });
+    const problems = await problemsOf(dir);
+    for (const word of [
+      'guideReview.mapMetadata.mapId',
+      'playerCount',
+      'worldUnitToMeters',
+      'waves[1].waveNumber',
+      'waves[2].totalCount',
+      'normalWaveTotals',
+      'normalPlannedSpawnCount',
+      '역할 A',
+      '앵커 S',
+      '빈 값',
+      'P1 가 두 번',
+      'spawnPointCount',
+    ]) {
+      assert.ok(problems.some((p) => p.includes(word)), `${word} 오류 누락:\n${problems.join('\n')}`);
+    }
+    assert.ok(problems.every((p) => p.includes('map.json')), '오류에 파일 이름이 있어야 함');
+  });
+
+  test('mapId 가 비었거나 여러 파일에 같으면 오류', async () => {
+    const map = await realMap();
+    const empty = { ...map, mapId: '' };
+    const problems = await problemsOf(
+      await fixture({ [`${MAP_DIR}/a.json`]: JSON.stringify(map), [`${MAP_DIR}/b.json`]: JSON.stringify(map), [`${MAP_DIR}/c.json`]: JSON.stringify(empty) }),
+    );
+    assert.ok(problems.some((p) => p.includes('c.json') && p.includes('mapId 가 비어')), problems.join('\n'));
+    assert.ok(problems.some((p) => p.includes('여러 파일') && p.includes('a.json') && p.includes('b.json')), problems.join('\n'));
   });
 });

@@ -2,6 +2,8 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRegistry, fromJson, type DescFile, type DescMessage, type MessageShape, type Registry } from '@bufbuild/protobuf';
+import { MapDefinitionSchema, type MapDefinition } from '../generated/n3/v1/map_pb.js';
+import { checkMaps } from './mapCheck.js';
 
 // 기획 콘텐츠(JSON)를 서버 시작 시 한 번 읽어 메모리에 둔다. 매칭 성공 시 이 원본을 가공해 MapInfo 를 만든다.
 // - 위치: content/<메시지 전체 이름>/<이름>.json  (예: content/n3.v1.StageDefinition/stage_1.json)
@@ -25,7 +27,11 @@ export interface ContentEntry<Desc extends DescMessage = DescMessage> {
 
 /** 읽어 둔 콘텐츠. 서버 실행 중에는 바뀌지 않는다 (바꾸려면 파일 수정 후 재시작) */
 export class ContentSet {
-  constructor(private readonly byType: ReadonlyMap<string, ReadonlyMap<string, ContentEntry>>) {}
+  /** warnings: 시작은 막지 않는 알림 (아직 정해지지 않은 맵 배치 값 등). 시작 로그·content:check 에 나온다 */
+  constructor(
+    private readonly byType: ReadonlyMap<string, ReadonlyMap<string, ContentEntry>>,
+    readonly warnings: readonly string[] = [],
+  ) {}
 
   /** 이 메시지 종류의 콘텐츠 하나. 없으면 undefined */
   get<Desc extends DescMessage>(schema: Desc, name: string): MessageShape<Desc> | undefined {
@@ -100,8 +106,13 @@ export async function loadContent(dir: string, registry?: Registry): Promise<Con
     byType.set(schema.typeName, entries);
   }
 
+  // 형식 다음에 내용 검사 (맵: src/content/mapCheck.ts)
+  const maps = [...(byType.get(MapDefinitionSchema.typeName)?.values() ?? [])].map((e) => ({ file: e.file, message: e.message as MapDefinition }));
+  const checked = checkMaps(maps);
+  problems.push(...checked.problems);
+
   if (problems.length > 0) throw new ContentError(problems);
-  return new ContentSet(byType);
+  return new ContentSet(byType, checked.warnings);
 }
 
 async function isDirectory(path: string): Promise<boolean> {

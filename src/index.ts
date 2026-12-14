@@ -26,6 +26,7 @@ async function main() {
   const loaded = await loadContent(config.contentDir);
   setContent(loaded);
   console.log(`[content] ${loaded.size} item(s) from ${config.contentDir}`, loaded.summary());
+  for (const warning of loaded.warnings) console.warn(`[content] 경고: ${warning}`);
 
   await connectMongo();
 

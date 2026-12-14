@@ -21,6 +21,24 @@ content/
 - 서버 시작 때도 같은 검사를 합니다. 하나라도 틀리면 **서버가 시작되지 않습니다**.
 - `npm test`(CI 포함)에도 이 폴더 검사가 들어 있어, 틀린 JSON은 병합 전에 걸립니다.
 
+### 맵(`n3.v1.MapDefinition`) 내용 검사
+
+형식 검사 다음에 맵 내용을 확인합니다 (`src/content/mapCheck.ts`).
+
+| 구분 | 항목 | 결과 |
+| --- | --- | --- |
+| **오류** (서버 시작 안 됨) | `mapId` 비어 있음, 여러 파일에 같은 `mapId` | 전투 서버가 맵을 거절하거나 맵을 구분할 수 없음 |
+| | `guideReview.mapMetadata.mapId` 값이 `mapId`와 다름 | |
+| | `playerCount`에 2명(전투 방 인원)이 포함되지 않음, min > max | |
+| | 웨이브 번호가 1부터 차례가 아님, `totalCount` 0 | |
+| | `validation.normalWaveTotals`·`normalPlannedSpawnCount`가 웨이브 값과 다름 | |
+| | `worldUnitToMeters`가 0 이하 | |
+| | 시작 위치 역할(role)·앵커 중복, 역할 빈 값 | |
+| | 압박 스폰 앵커 빈 값·중복, `spawnPointCount`와 앵커 개수가 다름 | |
+| **경고** (시작은 됨) | 씬, 좌표 단위, 시작 위치 앵커·좌표, 이동 가능 영역, 충돌 영역, 웨이브 스폰 좌표가 비어 있음, 압박 스폰 앵커가 임시 이름 | 아직 정해지지 않은 배치 값. 채우면 경고가 사라짐 |
+
+경고는 `npm run content:check`와 서버 시작 로그(`[content] 경고:`)에 나옵니다. 위치·영역은 proto 타입이 정해지면 형식 검사를 더합니다 (`docs/BATTLE_STRUCTURE_REVIEW.md` 3.1).
+
 ## 반영
 
 - 서버 실행 중에는 다시 읽지 않습니다. 고친 뒤 메인 서버를 다시 시작(배포)하면 반영됩니다.

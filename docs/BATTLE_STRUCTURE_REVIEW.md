@@ -176,7 +176,7 @@ sequenceDiagram
 | B | 스냅샷 `Tick`이 시뮬레이션 단계가 아니라 전송 횟수 | `BattleRoom.CreateSnapshot` `++Tick` | 고정 Tick 도입 시 정의를 바꿔야 함 |
 | C | Stage4 씬이 클라이언트 빌드 목록에 없음 | `Content/n3.v1.BuildScenes/client.json` | Resolver가 있어도 빌드에서 Stage4 로드 실패 |
 | D | NavMesh는 방(물리 씬)별로 분리되지 않음 | `LocalPhysicsMode`는 물리만 분리 | 같은 맵 방 여러 개가 같은 좌표면 NavMesh가 겹침 |
-| E | 맵 검증 시점이 늦음 | 전투 시작 때만 확인 | 콘텐츠 반영·CI 단계 검증이 필요 (메인 서버 쪽은 미확인) |
+| E | 맵 검증 시점이 늦음 | 전투 시작 때만 확인 | 콘텐츠 반영·CI 단계 검증이 필요. **2026-12-14 일부 반영**: 메인 서버 콘텐츠 로드 때 맵 내용 검사(`src/content/mapCheck.ts`, `content/README.md`). 지금 확인할 수 있는 값은 오류, 비어 있는 배치 값은 경고 |
 
 ---
 

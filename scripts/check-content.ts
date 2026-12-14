@@ -7,6 +7,9 @@ const dir = process.argv[2] ?? config.contentDir;
 try {
   const loaded = await loadContent(dir);
   console.log(`[content:check] 문제 없음: ${loaded.size}개`, loaded.summary());
+  if (loaded.warnings.length > 0) {
+    console.warn([`[content:check] 경고 ${loaded.warnings.length}건 (시작은 막지 않음)`, ...loaded.warnings.map((w) => `- ${w}`)].join('\n'));
+  }
 } catch (err) {
   console.error(err instanceof ContentError ? err.message : err);
   process.exit(1);
