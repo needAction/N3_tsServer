@@ -236,7 +236,14 @@ sequenceDiagram
     B->>B: player_id가 player_ids에 있는지 확인
     B-->>C: 입장 수락 또는 거절 후 끊기
     Note over B: 참가자 전원 접속 대기
-    B-->>C: 맵 + 초기 전투 상태 (Mirror)
+    B-->>C: BattleStart{map_data, map_sha256, ...}
+    C->>C: 맵 확인 → 맵에 맞는 전투 씬 준비 (실패 시 5초 동안 다시 시도)
+    C->>B: BattleReady{ok, reason}
+    alt 모두 ok
+        Note over B: 전투 시작 (이동 계산·스냅샷)
+    else 하나라도 실패, 또는 30초 안에 응답 없음
+        B-->>C: BattleEnd{reason: "맵 로드 실패: ..."} 후 방 닫기 (결과 보고 없음)
+    end
     loop 전투
         C->>B: 입력 (Command)
         B-->>C: 상태 동기화
@@ -250,7 +257,7 @@ sequenceDiagram
 
 | 역할 | 파일 (GRAFTWAKE `Assets/3.Script/`) |
 | --- | --- |
-| 메시지 정의 | N3_Server `proto/n3/v1/battle.proto` (JoinBattleRequest/Response, BattleStart, BattleEnd) |
+| 메시지 정의 | N3_Server `proto/n3/v1/battle.proto` (JoinBattleRequest/Response, BattleStart, BattleReady, BattleEnd) |
 | Mirror 메시지(Protobuf 바이트 본문), NetworkManager 생성 | `Shared/Network/BattleNetwork.cs` |
 | 환경 변수 | `Server/ServerSettings.cs` |
 | 내부 API (HttpClient) | `Server/MainServerApi.cs` |
@@ -327,6 +334,16 @@ sequenceDiagram
 - 클라이언트에는 `BattleStart.map_data`/`map_sha256`으로 같은 바이트를 보내고, 클라이언트도 해시를 확인합니다 (`BattleClient.LatestMap`). 숨길 정보가 생기면 그때 클라이언트용 메시지를 따로 정합니다.
 - `map.proto` 내용은 기획 후 확정이므로 맵 메시지 형식도 그때 정합니다.
 
+#### 맵·씬 준비 확인 (BattleReady, 2026-12-14)
+
+| 단계 | 클라이언트 | 전투 서버 |
+| --- | --- | --- |
+| 전원 접속 | | `Loading`: BattleStart를 보내고 준비 응답을 기다림 (최대 30초) |
+| 맵 데이터 확인 실패 (해시·파싱·map_id) | 같은 데이터라 다시 시도하지 않고 바로 `BattleReady{ok=false}` | 방 닫기 |
+| 전투 씬 준비 | 실패하면 5초 동안 1초 간격으로 다시 시도. 결과를 `BattleReady`로 알림 (`SceneFlow`) | 모두 ok면 `InBattle` (이동 계산·스냅샷 시작) |
+| 실패·응답 없음 | 실패를 알린 뒤 3초 안에 BattleEnd가 오지 않으면 스스로 닫음 | 경고 로그 `맵 로드 실패: 방·맵·사유`, 모두에게 `BattleEnd{reason}`, 1초 뒤 방 닫기. 협동 게임이라 결과 보고(전적) 없음 |
+| 재접속 | BattleStart를 다시 받으면 씬은 그대로 두고 `BattleReady{ok=true}`를 다시 보냄 | 준비 중이면 새 연결의 준비를 다시 기다림, 전투 중이면 기록만 |
+
 ### 5.4 끊김 (임시 규칙)
 
 기획과 확정하기 전까지 쓰는 **임시 값**입니다 (2026-12-07). 값은 코드에 흩어 두지 않고 설정 한 곳에 둡니다.
@@ -337,7 +354,7 @@ sequenceDiagram
 | 재접속 횟수 | 3회 | 한 전투에서 플레이어마다 최대 3번까지 재접속을 받습니다. 클라이언트도 끊기면 자동으로 최대 3번 다시 시도합니다 |
 
 - 5초 안에 돌아오지 못하거나 4번째로 끊기면 그 플레이어는 이탈로 처리합니다.
-- 이탈 시 전투를 계속할지, 결과(승패)를 어떻게 보고할지는 기획 확정 후 정합니다.
+- 모두 이탈하면 경고 로그 `전투 미완료(전원 이탈)`를 남기고 방을 닫습니다. 협동 게임이라 승패·무승부 결과(전적)는 보고하지 않습니다 (2026-12-14 결정).
 - 대기 중에도 전투를 멈출지(일시정지) 계속 진행할지도 기획 확정 후 정합니다.
 - 클라이언트는 전투가 끝나거나 연결이 끊기면 로비로 돌아가 `/rooms/mine` 또는 `/invites/list` 폴링을 재개합니다.
 
