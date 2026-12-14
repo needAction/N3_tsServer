@@ -62,6 +62,10 @@ message Vec3 {
 message PlayerInput {
   float move_x = 1; // 월드 X 방향 (-1 ~ 1)
   float move_z = 2; // 월드 Z 방향 (-1 ~ 1)
+  // 입력 순번. 클라이언트 세션이 0부터 실제로 보낸 입력마다 1씩 올린다 (uint32 순환).
+  // 서버는 연결마다 마지막으로 받은 값보다 새로운 것만 쓴다 (순환 비교, 같은 값·과거 값은 버림). 새 연결을 받으면 처음부터 받는다.
+  // optional: 값이 0이어도 보냈는지 구분한다. seq 없는 예전 입력은 그 연결에서 seq 있는 입력이 오기 전까지만 받는다.
+  optional uint32 seq = 3;
 }
 
 message PlayerState {
@@ -71,6 +75,6 @@ message PlayerState {
 
 // 전투 서버 -> 클라이언트: 방 안 플레이어 상태 (초당 20회)
 message BattleSnapshot {
-  uint32 tick = 1;
+  uint32 tick = 1; // 마지막으로 계산한 서버 고정 스텝 번호 (초당 30스텝, 전송 횟수 아님). 스냅샷 사이에 1 이상 늘 수 있다
   repeated PlayerState players = 2;
 }
