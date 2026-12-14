@@ -18,7 +18,7 @@ pie showData
     "과장·과소 평가 (서버 3·5)" : 2
 ```
 
-이와 별도로 **수정 계획(1~5단계) 중 2건은 전제가 틀렸습니다** (3.1, 3.2). 4단계는 기획 확정 전에는 시작할 수 없습니다 (3.7).
+이와 별도로 **수정 계획(1~5단계) 중 2건은 전제가 틀렸습니다** (3.1, 3.2). 4단계는 몬스터·웨이브·기믹 구현과 무승부·제한 시간 결정 전에는 시작할 수 없습니다 (3.7).
 
 | 판정 | 뜻 |
 | --- | --- |
@@ -27,7 +27,10 @@ pie showData
 | 과장·과소 평가 | 사실관계 일부가 다름 |
 | 전제가 틀림 | 제안이 기대는 데이터·계약이 아직 없음 |
 
-**가장 중요한 결론**: 요청서의 1단계(맵 계약·검증)는 맵 데이터에 씬·시작 위치·이동/충돌 영역이 있다고 가정하지만, **지금 유일한 맵(1-1)에서 이 값은 전부 `null`(미정)** 입니다. 그대로 필수 검증을 넣으면 모든 전투가 시작되지 않습니다. 기획 확정 → proto 변경이 먼저입니다.
+**가장 중요한 결론**: 맵 파일(1-1 v08)과 그 형식은 정해져 있지만, **배치 값(씬·시작 위치·이동/충돌 영역)은 비어 있습니다(`null`)**. 요청서의 1단계(맵 계약·검증)는 이 값이 있다고 가정하므로, 그대로 필수 검증을 넣으면 모든 전투가 시작되지 않습니다.
+
+- **값만 채우면 되는 항목**: 씬 파일, 시작 앵커 ID, 좌표 단위, 압박 스폰 앵커 ID (타입이 이미 정해져 있음)
+- **타입을 먼저 정해야 하는 항목**: 시작 좌표, 이동 가능 영역, 충돌 영역, 웨이브 스폰 좌표 (지금은 `google.protobuf.Value`라 어떤 모양이든 들어감)
 
 ---
 
@@ -72,20 +75,21 @@ flowchart LR
 
 ### 3.1 [전제가 틀림] 1단계 "SceneFile·시작 위치·이동/충돌 영역·앵커 검증"
 
-맵 데이터의 실제 값:
+맵 파일과 형식은 정해져 있지만 배치 값은 비어 있습니다. 파일 스스로도 `status: design_only_not_validated_against_proto`, `deliveryPurpose: planning_source_for_developer_mapping_not_commit_ready_content`로 표시하고, 커밋 전 할 일에 "실제 씬·플레이어·몬스터·드롭·앵커·오디오 참조 확정"을 남겨 두었습니다.
 
-| 항목 | 위치 | 1-1 맵 값 |
-| --- | --- | --- |
-| 씬 파일 | `guideReview.mapMetadata.sceneFile` | `null` (undecided) |
-| 시작 위치 A·B | `guideReview.mapMetadata.playerStartLocations[].anchorId / position` | `null` (anchor_selection_pending) |
-| 이동 가능 영역 | `guideReview.mapMetadata.walkableArea` | `null` (undecided_level_layout) |
-| 충돌 영역 | `guideReview.mapMetadata.blockedAndCollisionAreas` | `null` (undecided_level_layout) |
-| 좌표 단위 | `guideReview.mapMetadata.worldUnitToMeters` | `null` |
-| 압박 스폰 앵커 | `objectivePressure.spawnAnchorIds` | `PressureSpawn_01~04` (임시 이름) |
-| 웨이브 스폰 위치 | `spawnPolicy.anchorSelection.worldPositions` | `null` |
-| 맵 ID ↔ 씬 경계 | `campaignRoute.actualMapIdsAndSceneFileBoundaries` | `null` |
+| 항목 | 위치 | 타입 | 1-1 맵 값 | 필요한 것 |
+| --- | --- | --- | --- | --- |
+| 씬 파일 | `guideReview.mapMetadata.sceneFile` | `ReviewedString` | `null` (undecided) | 값만 채우면 됨 |
+| 시작 앵커 A·B | `guideReview.mapMetadata.playerStartLocations[].anchorId` | `string` | `null` (anchor_selection_pending) | 값만 채우면 됨 |
+| 좌표 단위 | `guideReview.mapMetadata.worldUnitToMeters` | `float` | `null` | 값만 채우면 됨 |
+| 압박 스폰 앵커 | `objectivePressure.spawnAnchorIds` | `string[]` | `PressureSpawn_01~04` (임시 이름) | 실제 앵커 ID로 교체 |
+| 시작 좌표 A·B | `guideReview.mapMetadata.playerStartLocations[].position` | `google.protobuf.Value` | `null` | **타입 먼저** (예: `Vec3`) |
+| 이동 가능 영역 | `guideReview.mapMetadata.walkableArea` | `ReviewedValue` (구조 미정) | `null` (undecided_level_layout) | **타입 먼저** (예: 다각형 목록 또는 충돌 프리팹 참조) |
+| 충돌 영역 | `guideReview.mapMetadata.blockedAndCollisionAreas` | `ReviewedValue` (구조 미정) | `null` (undecided_level_layout) | **타입 먼저** |
+| 웨이브 스폰 좌표 | `spawnPolicy.anchorSelection.worldPositions` | `google.protobuf.Value` | `null` | **타입 먼저** |
+| 맵 ID ↔ 씬 경계 | `campaignRoute.actualMapIdsAndSceneFileBoundaries` | `google.protobuf.Value` | `null` | 여러 맵이 생길 때 |
 
-**이유**: 검증할 값 자체가 아직 정해지지 않았습니다. 지금 필수 검증을 넣으면 유일한 맵이 실패해 전투가 하나도 시작되지 않습니다.
+**이유**: 검증할 값이 아직 비어 있습니다. 지금 필수 검증을 넣으면 유일한 맵이 실패해 전투가 하나도 시작되지 않습니다. 또 `google.protobuf.Value` 항목은 `[1,0,2]`, `{x,y,z}`, 다각형 목록 등 어떤 모양이든 통과하므로, 값이 들어와도 타입을 정하기 전에는 서버·클라이언트가 같은 방식으로 읽을 수 없습니다.
 
 ### 3.2 [전제가 틀림] "MapDefinition의 필드로 검증"
 
@@ -103,7 +107,12 @@ flowchart TB
     style MM fill:#fff4d6,stroke:#b7950b
 ```
 
-**이유**: 요청서가 검증하려는 필드들은 런타임 필드가 아니라 `GuideReview`(기획 검토 기록) 안에 있고, 타입도 "구조 미정"(`google.protobuf.Value`)입니다. 검증 전에 **proto에 전용 런타임 필드를 새로 만드는 작업**이 먼저 필요합니다. 요청서에는 이 단계가 없습니다.
+**이유**: 요청서가 검증하려는 필드들은 `GuideReview`(기획 검토 기록) 안에 있고, 위치·영역은 타입이 "구조 미정"(`google.protobuf.Value`)입니다. 검증 전에 두 가지를 정해야 합니다. 요청서에는 이 단계가 없습니다.
+
+1. **위치·영역 타입 정하기** (필수): 시작 좌표·웨이브 스폰 좌표는 `Vec3`, 영역은 다각형 목록 또는 충돌 프리팹 참조 등.
+2. **필드 위치 정하기** (선택):
+   - `guideReview.mapMetadata`에서 그대로 읽기: 기획 JSON이 바뀌지 않음.
+   - `MapDefinition` 최상위로 옮기기: 런타임 데이터와 검토 기록이 분리됨. 기획 JSON의 키 위치가 바뀌므로 기획팀에 알려야 함.
 
 ### 3.3 [과소 평가] 서버 5번 "BattleSetupCheck는 MapId, 해시, 크기 정도만 검사"
 
@@ -138,7 +147,7 @@ sequenceDiagram
 
 ### 3.7 [해결책 부족] 4단계 "승패 조건 구현, FinishAsync 연결"
 
-호출 경로가 없다는 지적은 맞습니다. 하지만 승리 조건이 `map_gimmick_solved_after_normal_waves_then_passage_available`로 몬스터·웨이브·기믹이 있어야 판정할 수 있고, 무승부 조건·제한 시간도 미정입니다. 기획 확정 전에는 시작할 수 없습니다.
+호출 경로가 없다는 지적은 맞습니다. 하지만 승리 조건이 `map_gimmick_solved_after_normal_waves_then_passage_available`로 몬스터·웨이브·기믹이 있어야 판정할 수 있고, 무승부 조건·제한 시간도 미정입니다(`drawCondition`, `timeLimitSeconds` 값 없음). 이 둘이 정해지고 몬스터·웨이브·기믹이 구현되기 전에는 시작할 수 없습니다.
 
 ---
 
@@ -183,8 +192,8 @@ flowchart TB
         N4["빌드 씬 목록 정리<br/>(Stage4 누락)"]
     end
 
-    P1["① 기획 확정<br/>씬 키 · 시작 앵커 · 좌표 단위 · 이동/충돌 영역"]:::plan
-    P2["② proto 변경<br/>GuideReview → 런타임 필드 승격<br/>PlayerInput 순번 추가"]
+    P1["① 기획 값 채우기<br/>씬 · 시작 앵커 ID · 좌표 단위 · 스폰 앵커 ID<br/>(형식은 이미 있음)"]:::plan
+    P2["② proto 변경<br/>위치·영역 타입 정하기 (Vec3, 영역 형식)<br/>필드 위치 결정 · PlayerInput 순번 추가"]
     P3["③ 공유 MapValidator<br/>콘텐츠 반영 시점 + 전투 시작 시점"]
     P4["④ MapAssetResolver<br/>MapId → 씬·서버 충돌 프리팹·표현 프리팹"]
     P5["⑤ 시작 앵커 배치 · 충돌/이동 영역 판정"]
@@ -197,7 +206,7 @@ flowchart TB
     classDef plan fill:#e8f0fe,stroke:#2c5aa0
 ```
 
-파란 상자 = 기획 결정이 있어야 시작 가능.
+파란 상자 = 기획 값이나 결정이 있어야 시작 가능.
 
 ---
 
@@ -233,8 +242,8 @@ sequenceDiagram
 
 | 위험 | 내용 |
 | --- | --- |
-| 기획 미확정 | 맵 런타임 값이 정해지기 전에 구현하면 형식이 바뀔 때마다 proto·검증·데이터를 다시 고쳐야 함 |
-| proto 호환 | 런타임 필드를 추가할 때 메인 서버·전투 서버·클라이언트를 같이 배포해야 함 (해시 확인은 바이트 단위라 영향 없음) |
+| 배치 값·타입 미정 | 위치·영역 타입을 정하기 전에 구현하면 형식이 바뀔 때마다 proto·검증·데이터를 다시 고쳐야 함 |
+| proto 호환 | 위치·영역 타입을 바꾸거나 필드를 옮길 때 메인 서버·전투 서버·클라이언트를 같이 배포해야 함 (해시 확인은 바이트 단위라 영향 없음) |
 | 씬 로드 순서 변경 | 재접속·씬 종료·로드 실패 시 이벤트 구독·연결 정리 경로가 늘어남 |
 | 방별 맵 인스턴스 | 방마다 충돌 프리팹을 만들면 메모리·로드 시간 증가, NavMesh 분리 방법 필요 |
 | 결정론 기대 | 고정 Tick만으로 리플레이 재현이 된다고 가정하면 안 됨 |
