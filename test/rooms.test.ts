@@ -323,7 +323,7 @@ describe('전투 입장권 (/rooms/battle-ticket)', () => {
 
 describe('내부 API 분리', () => {
   test('공개 서버에는 /internal/* 가 없다 (올바른 키여도 404)', async () => {
-    for (const url of ['/internal/battles/setup', '/internal/battles/result']) {
+    for (const url of ['/internal/battles/setup', '/internal/battles/result', '/internal/battles/abort']) {
       const res = await app.inject({
         method: 'POST',
         url,

@@ -73,7 +73,7 @@ describe('Swagger UI / OpenAPI', () => {
   });
 
   test('204 응답은 본문이 없다', () => {
-    for (const [path, method] of [['/rooms/leave', 'post'], ['/internal/battles/result', 'post']]) {
+    for (const [path, method] of [['/rooms/leave', 'post'], ['/internal/battles/result', 'post'], ['/internal/battles/abort', 'post']]) {
       const res = doc.paths[path][method].responses;
       assert.ok(res['204'], path);
       assert.equal(res['204'].content, undefined, path);
@@ -88,7 +88,7 @@ describe('Swagger UI / OpenAPI', () => {
       name: 'x-internal-key',
       description: doc.components.securitySchemes.internalKey.description,
     });
-    for (const path of ['/internal/battles/setup', '/internal/battles/result']) {
+    for (const path of ['/internal/battles/setup', '/internal/battles/result', '/internal/battles/abort']) {
       const op = doc.paths[path].post;
       assert.deepEqual(op.security, [{ internalKey: [] }]);
       assert.ok(op.responses['401']);
@@ -99,7 +99,7 @@ describe('Swagger UI / OpenAPI', () => {
 
   test('문서의 경로 목록 = 실제 라우트 (/docs 제외)', () => {
     const actual = [...registered].sort();
-    assert.equal(actual.length, 16);
+    assert.equal(actual.length, 17);
     const documented = DOCUMENTED_ROUTES.map((r) => `${r.method} ${r.path}`).sort();
     assert.deepEqual(documented, actual);
     for (const r of DOCUMENTED_ROUTES) assert.ok(doc.paths[r.path][r.method.toLowerCase()], `${r.method} ${r.path}`);

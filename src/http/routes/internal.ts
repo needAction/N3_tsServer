@@ -2,8 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../../config/index.js';
 import { ErrorCode, ErrorResponseSchema } from '../../generated/n3/v1/common_pb.js';
-import { BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../../generated/n3/v1/internal_pb.js';
-import { saveBattleResult } from '../../matchmaking/battleResults.js';
+import { BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../../generated/n3/v1/internal_pb.js';
+import { abortBattle, saveBattleResult } from '../../matchmaking/battleResults.js';
 import { getStartedRoom, toBattleSetup } from '../../matchmaking/rooms.js';
 import { protoRoute, sendProto } from '../protobuf.js';
 
@@ -32,5 +32,10 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
   // 전투 종료 시: 결과 보고
   protoRoute(app, { path: '/battles/result', request: BattleResultSchema }, async ({ roomId, winnerIds }) => {
     await saveBattleResult(roomId, winnerIds);
+  });
+
+  // 결과 없이 끝난 전투(맵 로드 실패, 전원 이탈): 전적 없이 방만 지운다
+  protoRoute(app, { path: '/battles/abort', request: BattleAbortSchema }, async ({ roomId, reason, detail }) => {
+    await abortBattle(roomId, reason, detail);
   });
 }

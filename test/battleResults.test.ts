@@ -12,7 +12,7 @@ process.env.INTERNAL_API_KEY = 'test-internal-key';
 // 환경 변수를 먼저 정한 뒤 config 를 읽도록 동적 import
 const { connectMongo, closeMongo, getDb } = await import('../src/db/mongo.js');
 const { buildInternalServer } = await import('../src/http/server.js');
-const { BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
+const { BattleAbortReason, BattleAbortSchema, BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const { ErrorCode, ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
 const rooms = await import('../src/matchmaking/rooms.js');
 const { saveBattleResult, battleResultsCollection } = await import('../src/matchmaking/battleResults.js');
@@ -50,6 +50,15 @@ function report(roomId: string, winnerIds: string[], key = 'test-internal-key') 
     url: '/internal/battles/result',
     headers: { 'content-type': 'application/x-protobuf', 'x-internal-key': key },
     payload: Buffer.from(toBinary(BattleResultSchema, create(BattleResultSchema, { roomId, winnerIds }))),
+  });
+}
+
+function abort(roomId: string, reason: number, detail = '') {
+  return app.inject({
+    method: 'POST',
+    url: '/internal/battles/abort',
+    headers: { 'content-type': 'application/x-protobuf', 'x-internal-key': 'test-internal-key' },
+    payload: Buffer.from(toBinary(BattleAbortSchema, create(BattleAbortSchema, { roomId, reason, detail }))),
   });
 }
 
@@ -201,5 +210,37 @@ describe('saveBattleResult', () => {
     assert.equal((await report(roomId, [a])).statusCode, 204);
     assert.equal(await countResults(roomId), 1);
     assert.equal(rooms.findStartedRoom(roomId), undefined);
+  });
+});
+
+describe('POST /internal/battles/abort', () => {
+  test('맵 로드 실패: 204, 방은 지워지고 전적은 남기지 않는다', async () => {
+    const { roomId, a } = await startRoom();
+    const res = await abort(roomId, BattleAbortReason.LOAD_FAILED, `${a}: 전투 씬 준비 실패`);
+    assert.equal(res.statusCode, 204);
+    assert.equal(rooms.findStartedRoom(roomId), undefined);
+    assert.ok(rooms.createRoom(a)); // 참가자는 바로 새 방을 만들 수 있다
+    rooms.leaveRoom(a);
+    assert.equal(await countResults(roomId), 0);
+  });
+
+  test('전원 이탈: 204, 재전송도 204 (이미 정리된 방)', async () => {
+    const { roomId } = await startRoom();
+    assert.equal((await abort(roomId, BattleAbortReason.ALL_LEFT)).statusCode, 204);
+    assert.equal((await abort(roomId, BattleAbortReason.ALL_LEFT)).statusCode, 204);
+    assert.equal(await countResults(roomId), 0);
+  });
+
+  test('결과가 이미 저장된 방의 무산 보고: 204, 결과는 그대로', async () => {
+    const { roomId, a } = await startRoom();
+    assert.equal((await report(roomId, [a])).statusCode, 204);
+    assert.equal((await abort(roomId, BattleAbortReason.ALL_LEFT)).statusCode, 204);
+    assert.equal(await countResults(roomId), 1);
+  });
+
+  test('사유가 UNSPECIFIED 면 400, 방은 남는다', async () => {
+    const { roomId } = await startRoom();
+    assert.equal((await abort(roomId, BattleAbortReason.UNSPECIFIED)).statusCode, 400);
+    assert.ok(rooms.findStartedRoom(roomId));
   });
 });

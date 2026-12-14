@@ -13,6 +13,8 @@ option csharp_namespace = "N3.Protocol.V1";
 // 2) 가져오기 (예비): 전투 서버가 모르는 방으로 입장 요청이 오면 메인 서버 POST /internal/battles/setup 으로 같은 BattleSetup 을 받는다.
 //    (전투 서버 재시작, BATTLE_SERVER_URL 을 비운 개발 환경)
 //
+// 전투가 끝나면 전투 서버가 결과(POST /internal/battles/result) 또는 무산(POST /internal/battles/abort)을 보고하고, 메인 서버는 방을 지운다.
+//
 // 전투 서버가 BattleSetup 을 받으면 확인할 것 (하나라도 틀리면 400 으로 거절, 가져오기면 한 번 다시 받음)
 // - sha256(map_data) == map_sha256, map_data 가 MapDefinition 으로 읽히고 map_id 가 비어 있지 않음
 // - room_id 가 비어 있지 않음 (가져오기면 요청한 room_id 와 같음)
@@ -46,4 +48,20 @@ message BattleSetupAck {
 message BattleResult {
   string room_id = 1;
   repeated string winner_ids = 2; // 비어 있으면 무승부
+}
+
+// 전투가 결과 없이 끝난 이유
+enum BattleAbortReason {
+  BATTLE_ABORT_REASON_UNSPECIFIED = 0;
+  BATTLE_ABORT_REASON_LOAD_FAILED = 1; // 맵·씬 준비 실패 또는 준비 응답 없음 (BattleReady)
+  BATTLE_ABORT_REASON_ALL_LEFT = 2; // 참가자 전원 이탈
+}
+
+// POST /internal/battles/abort 요청: 전투 무산 보고 (응답 204).
+// 협동 게임이라 결과 없이 끝난 전투는 전적을 남기지 않는다. 메인 서버는 시작된 방만 지운다 (로그만 남김).
+// 이미 지워진 방(재전송, 결과 저장 후, 1시간 경과)도 204. 전투 서버는 결과 보고와 같이 1초 제한으로 최대 3회 보낸다.
+message BattleAbort {
+  string room_id = 1;
+  BattleAbortReason reason = 2; // UNSPECIFIED 면 400
+  string detail = 3; // 로그용 설명 (예: "dev_p2: 전투 씬 준비 실패 ..."). 메인 서버는 앞 200자만 남긴다
 }

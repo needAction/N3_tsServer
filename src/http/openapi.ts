@@ -10,7 +10,7 @@ import {
   RegisterResponseSchema,
 } from '../generated/n3/v1/auth_pb.js';
 import { ErrorResponseSchema, HealthResponseSchema } from '../generated/n3/v1/common_pb.js';
-import { BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../generated/n3/v1/internal_pb.js';
+import { BattleAbortReason, BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../generated/n3/v1/internal_pb.js';
 import {
   AcceptInviteRequestSchema,
   CreateRoomRequestSchema,
@@ -225,6 +225,20 @@ const OPERATIONS: Operation[] = [
       404: '시작된 방도 저장된 결과도 없음',
       409: '이미 다른 결과가 저장됨',
     },
+  },
+  {
+    method: 'post',
+    path: '/internal/battles/abort',
+    tag: 'internal',
+    summary: '[전투 서버] 전투 무산 보고',
+    description:
+      '맵·씬 준비 실패, 준비 응답 없음, 참가자 전원 이탈처럼 결과 없이 끝난 전투. 협동 게임이라 전적은 남기지 않고 시작된 방만 지운다. ' +
+      '이미 정리된 방(재전송, 결과 저장 후, 시작 후 1시간 경과)도 204.',
+    request: {
+      schema: BattleAbortSchema,
+      example: { roomId: 'ROOM_ID', reason: BattleAbortReason.LOAD_FAILED, detail: 'alice: 전투 씬 준비 실패' },
+    },
+    errors: { 400: 'reason 이 UNSPECIFIED', 401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림` },
   },
 ];
 

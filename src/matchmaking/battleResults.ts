@@ -1,5 +1,6 @@
 import { MongoServerError, type Collection } from 'mongodb';
 import { getDb } from '../db/mongo.js';
+import { BattleAbortReason } from '../generated/n3/v1/internal_pb.js';
 import { MatchError, finishRoom, findStartedRoom, removeStartedRoom } from './rooms.js';
 
 export interface BattleResultDoc {
@@ -80,4 +81,26 @@ function sameIdSet(a: string[], b: string[]): boolean {
 
 function isDuplicateKeyError(err: unknown): boolean {
   return err instanceof MongoServerError && err.code === DUPLICATE_KEY_ERROR;
+}
+
+const ABORT_DETAIL_MAX = 200;
+
+/**
+ * 전투 서버가 보낸 전투 무산(맵 로드 실패, 전원 이탈)을 처리한다.
+ * 협동 게임이라 전적은 남기지 않고 시작된 방만 지운다. 이미 없는 방(재전송, 결과 저장 후, 1시간 경과)도 성공으로 처리한다.
+ */
+export async function abortBattle(roomId: string, reason: BattleAbortReason, detail: string): Promise<void> {
+  if (reason === BattleAbortReason.UNSPECIFIED) throw new MatchError(400, 'abort reason is required');
+  const room = findStartedRoom(roomId);
+  const text = detail.length > ABORT_DETAIL_MAX ? detail.slice(0, ABORT_DETAIL_MAX) : detail;
+  if (!room) {
+    console.info(`[battleResults] 전투 무산 보고: 방 ${roomId}는 이미 정리됨 (${BattleAbortReason[reason]})`);
+    return;
+  }
+  console.warn(
+    `[battleResults] 전투 무산: 방 ${room.roomId} #${room.roomNo}, 맵 ${room.map?.mapId ?? ''}, 참가자 ${room.playerIds.join(', ')}, ` +
+      `사유 ${BattleAbortReason[reason]}${text ? ` (${text})` : ''}. 전적 없이 방을 지웁니다.`,
+  );
+  finishRoom(room);
+  await removeStartedRoom(room.roomId).catch((err: unknown) => console.warn('[battleResults] started_rooms 삭제 실패', room.roomId, err));
 }
