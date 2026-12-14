@@ -1,0 +1,240 @@
+# 전투 구조 검토: 지적 사항 확인 결과
+
+> 2026-12-14, 코드 대조 검토. 전투 구조 분석 요청서의 지적 사항을 실제 코드·맵 데이터와 비교한 결과입니다.
+> 구현은 하지 않았습니다. 이 문서는 "무엇이 맞고, 무엇이 틀렸고, 무엇부터 해야 하는지"만 정리합니다.
+
+대상 코드: `GRAFTWAKE/Assets/3.Script/` 아래 `Client/Battle/BattleWorld.cs`, `Client/Battle/BattleClient.cs`, `Client/Flow/SceneFlow.cs`, `Server/BattleServer.cs`, `Server/BattleRoom.cs`, `Server/BattleSetupCheck.cs`, `Server/ServerBattleAuthenticator.cs`
+대상 데이터: `N3_Server/proto/n3/v1/map.proto`, `battle.proto`, `content/n3.v1.MapDefinition/GRAFTWAKE_1-1_Runtime_DESIGN_PROPOSAL_v08.json`
+
+---
+
+## 1. 한눈에 보기
+
+```mermaid
+pie showData
+    title 문제 지적 판정 (서버 8 + 클라이언트 8 = 16건)
+    "맞음" : 11
+    "맞지만 해결책이 부족 (클라 1·5·6)" : 3
+    "과장·과소 평가 (서버 3·5)" : 2
+```
+
+이와 별도로 **수정 계획(1~5단계) 중 2건은 전제가 틀렸습니다** (3.1, 3.2). 4단계는 기획 확정 전에는 시작할 수 없습니다 (3.7).
+
+| 판정 | 뜻 |
+| --- | --- |
+| 맞음 | 코드에서 그대로 확인됨 |
+| 맞지만 해결책이 부족 | 문제는 맞는데 제안한 방법만으로는 안 됨 |
+| 과장·과소 평가 | 사실관계 일부가 다름 |
+| 전제가 틀림 | 제안이 기대는 데이터·계약이 아직 없음 |
+
+**가장 중요한 결론**: 요청서의 1단계(맵 계약·검증)는 맵 데이터에 씬·시작 위치·이동/충돌 영역이 있다고 가정하지만, **지금 유일한 맵(1-1)에서 이 값은 전부 `null`(미정)** 입니다. 그대로 필수 검증을 넣으면 모든 전투가 시작되지 않습니다. 기획 확정 → proto 변경이 먼저입니다.
+
+---
+
+## 2. 현재 구조 (있는 것과 없는 것)
+
+```mermaid
+flowchart LR
+    subgraph Main["메인 서버"]
+        Content["맵 콘텐츠 JSON<br/>(1-1 하나)"]
+        Room["방 시작"]
+    end
+    subgraph Battle["전투 서버"]
+        Check["BattleSetupCheck<br/>방·명단·시드·해시·크기"]
+        BRoom["BattleRoom<br/>빈 물리 씬"]
+        Sim["Simulate<br/>Vector3 누적 (deltaTime)"]
+        Finish["FinishAsync"]:::missing
+    end
+    subgraph Client["클라이언트"]
+        Flow["SceneFlow<br/>Stage1 고정 로드"]
+        BC["BattleClient<br/>해시 확인"]
+        BW["BattleWorld<br/>큐브 표시·입력 전송"]
+    end
+
+    Content --> Room -->|BattleSetup 밀어 넣기| Check --> BRoom --> Sim
+    Sim -->|Snapshot 20Hz| BC --> BW
+    BW -->|PlayerInput move_x, move_z| Sim
+    Flow --> BC
+    Sim -. 호출 경로 없음 .-> Finish
+    Finish -. 결과 보고 .-> Main
+
+    MapInst["맵 인스턴스·충돌·NavMesh"]:::missing -.-> BRoom
+    Resolver["MapId → 씬 Resolver"]:::missing -.-> Flow
+
+    classDef missing fill:#fde2e2,stroke:#c0392b,stroke-dasharray: 4 3,color:#7b241c
+```
+
+빨간 점선 = 아직 없는 것.
+
+---
+
+## 3. 잘못 지적된 부분과 이유
+
+### 3.1 [전제가 틀림] 1단계 "SceneFile·시작 위치·이동/충돌 영역·앵커 검증"
+
+맵 데이터의 실제 값:
+
+| 항목 | 위치 | 1-1 맵 값 |
+| --- | --- | --- |
+| 씬 파일 | `guideReview.mapMetadata.sceneFile` | `null` (undecided) |
+| 시작 위치 A·B | `guideReview.mapMetadata.playerStartLocations[].anchorId / position` | `null` (anchor_selection_pending) |
+| 이동 가능 영역 | `guideReview.mapMetadata.walkableArea` | `null` (undecided_level_layout) |
+| 충돌 영역 | `guideReview.mapMetadata.blockedAndCollisionAreas` | `null` (undecided_level_layout) |
+| 좌표 단위 | `guideReview.mapMetadata.worldUnitToMeters` | `null` |
+| 압박 스폰 앵커 | `objectivePressure.spawnAnchorIds` | `PressureSpawn_01~04` (임시 이름) |
+| 웨이브 스폰 위치 | `spawnPolicy.anchorSelection.worldPositions` | `null` |
+| 맵 ID ↔ 씬 경계 | `campaignRoute.actualMapIdsAndSceneFileBoundaries` | `null` |
+
+**이유**: 검증할 값 자체가 아직 정해지지 않았습니다. 지금 필수 검증을 넣으면 유일한 맵이 실패해 전투가 하나도 시작되지 않습니다.
+
+### 3.2 [전제가 틀림] "MapDefinition의 필드로 검증"
+
+```mermaid
+flowchart TB
+    MD["MapDefinition (런타임 계약)"]
+    MD --> SP["spawn_policy · clear_policy · music · start_policy ..."]
+    MD --> GR["guide_review (검토용 메타데이터)"]
+    GR --> MM["map_metadata"]
+    MM --> X1["scene_file: ReviewedString"]
+    MM --> X2["player_start_locations[].position: google.protobuf.Value"]
+    MM --> X3["walkable_area: ReviewedValue (구조 미정)"]
+    MM --> X4["blocked_and_collision_areas: ReviewedValue (구조 미정)"]
+    style GR fill:#fff4d6,stroke:#b7950b
+    style MM fill:#fff4d6,stroke:#b7950b
+```
+
+**이유**: 요청서가 검증하려는 필드들은 런타임 필드가 아니라 `GuideReview`(기획 검토 기록) 안에 있고, 타입도 "구조 미정"(`google.protobuf.Value`)입니다. 검증 전에 **proto에 전용 런타임 필드를 새로 만드는 작업**이 먼저 필요합니다. 요청서에는 이 단계가 없습니다.
+
+### 3.3 [과소 평가] 서버 5번 "BattleSetupCheck는 MapId, 해시, 크기 정도만 검사"
+
+실제 검사 항목: 방 ID, 가져오기 요청 방과 일치, **2인 명단(빈 값·중복 없음)**, **시드 0 아님**, 크기 상한, sha256 길이·일치, MapDefinition 파싱, map_id 존재.
+"맵 내용(씬·위치·영역)은 검사하지 않는다"는 지적 자체는 맞습니다.
+
+### 3.4 [과장] 서버 3번 "고정 Tick으로 결정론적 시뮬레이션"
+
+`Time.deltaTime` 기반 이동은 맞습니다(`BattleServer.cs:247`). 하지만 고정 Tick이 결정론을 보장하지는 않습니다. Unity 물리·float 연산은 플랫폼 간 결과가 같다는 보장이 없습니다.
+서버 권한 구조에서는 결정론이 필수가 아니고, 리플레이는 **입력 기록 + 스냅샷 기록** 방식이 현실적입니다. 고정 Tick 자체는 필요합니다(속도·판정 안정, 입력 순서 기준).
+
+### 3.5 [해결책 부족] 클라이언트 5·6번 "MapId로 씬 Resolver"
+
+```mermaid
+sequenceDiagram
+    participant L as 로비
+    participant F as SceneFlow
+    participant B as 전투 서버
+    Note over F: 지금 순서
+    L->>F: EnterBattle(roomId)
+    F->>F: Stage1 씬 로드 (MapId 모름)
+    F->>B: 접속·입장
+    B-->>F: BattleStart (여기서 처음 MapId를 앎)
+```
+
+**이유**: 씬을 고르는 시점에는 MapId를 모릅니다. 메인 서버 Room 응답에는 맵이 일부러 빠져 있습니다(테스트로 확인). Resolver만 만들어서는 안 되고, **접속 → BattleStart → 씬 로드**로 순서를 바꾸는 작업이 함께 필요합니다.
+
+### 3.6 [해결책 부족] 클라이언트 1번 "해시 실패해도 전투 활성화"
+
+맞습니다(`BattleClient.cs:191-193`, `_latestMap`이 null이어도 `_battleActive = true`).
+하지만 클라이언트만 활성화를 거부하면 서버는 계속 InBattle이고 그 플레이어는 가만히 서 있게 됩니다. **서버에 알리는 경로**(연결 종료 또는 새 실패 메시지)가 필요합니다.
+
+### 3.7 [해결책 부족] 4단계 "승패 조건 구현, FinishAsync 연결"
+
+호출 경로가 없다는 지적은 맞습니다. 하지만 승리 조건이 `map_gimmick_solved_after_normal_waves_then_passage_available`로 몬스터·웨이브·기믹이 있어야 판정할 수 있고, 무승부 조건·제한 시간도 미정입니다. 기획 확정 전에는 시작할 수 없습니다.
+
+---
+
+## 4. 맞게 지적된 부분
+
+| 구분 | 지적 | 근거 |
+| --- | --- | --- |
+| 서버 1 | 빈 물리 씬만 만들고 맵 인스턴스 없음 | `BattleServer.cs:297` `CreateScene` |
+| 서버 2 | 충돌·경계·낙사 판정 없음 | `BattleRoom.cs:66-73` |
+| 서버 4 | 맵은 로그·확인·BattleStart 재전송에만 쓰임 | `BattleRoom.Map` 사용처 |
+| 서버 6·7 | FinishAsync 호출 경로 없음 → BattleEnd·결과 보고 없음 | 호출처 0곳. 전원 이탈 시에도 보고 없이 방 닫음 |
+| 서버 8 | 시작 위치가 X축 2m 간격 임시값 | `BattleRoom.cs:58-60` |
+| 클라 2 | 맵을 만들지 않고 로그만 남김 | `BattleWorld.cs:136-145` |
+| 클라 3 | TestCubeWasdMover 위치를 기준점으로 씀 | `BattleWorld.cs:43-48` |
+| 클라 4·7 | 시작 위치 미사용, 임시 큐브만 표시 | `BattleWorld.cs:189-200` |
+| 클라 5 | 전투 씬 하드코딩 (단, 한 곳에서만 관리) | `SceneFlow.cs:19` |
+| 클라 8 | 서버에 충돌이 없어 맵 밖 이동 가능 | 서버 2와 같은 원인 |
+
+---
+
+## 5. 요청서에서 빠진 문제
+
+| # | 문제 | 근거 | 영향 |
+| --- | --- | --- | --- |
+| A | `PlayerInput`에 순번·tick 없음 | `battle.proto` (`move_x`, `move_z`만) | 입력을 "명령"으로 다루기·리플레이 불가 |
+| B | 스냅샷 `Tick`이 시뮬레이션 단계가 아니라 전송 횟수 | `BattleRoom.CreateSnapshot` `++Tick` | 고정 Tick 도입 시 정의를 바꿔야 함 |
+| C | Stage4 씬이 클라이언트 빌드 목록에 없음 | `Content/n3.v1.BuildScenes/client.json` | Resolver가 있어도 빌드에서 Stage4 로드 실패 |
+| D | NavMesh는 방(물리 씬)별로 분리되지 않음 | `LocalPhysicsMode`는 물리만 분리 | 같은 맵 방 여러 개가 같은 좌표면 NavMesh가 겹침 |
+| E | 맵 검증 시점이 늦음 | 전투 시작 때만 확인 | 콘텐츠 반영·CI 단계 검증이 필요 (메인 서버 쪽은 미확인) |
+
+---
+
+## 6. 조정한 작업 순서
+
+```mermaid
+flowchart TB
+    subgraph NOW["지금 바로 가능 (기획 결정 불필요)"]
+        direction LR
+        N1["클라: 맵 확인 실패 시<br/>전투 비활성 + 서버에 알림"]
+        N2["서버: 고정 Tick<br/>(스냅샷 Tick 재정의)"]
+        N3["씬 로드 순서 변경<br/>접속 → BattleStart → 로드"]
+        N4["빌드 씬 목록 정리<br/>(Stage4 누락)"]
+    end
+
+    P1["① 기획 확정<br/>씬 키 · 시작 앵커 · 좌표 단위 · 이동/충돌 영역"]:::plan
+    P2["② proto 변경<br/>GuideReview → 런타임 필드 승격<br/>PlayerInput 순번 추가"]
+    P3["③ 공유 MapValidator<br/>콘텐츠 반영 시점 + 전투 시작 시점"]
+    P4["④ MapAssetResolver<br/>MapId → 씬·서버 충돌 프리팹·표현 프리팹"]
+    P5["⑤ 시작 앵커 배치 · 충돌/이동 영역 판정"]
+    P6["⑥ 웨이브 · 기믹 · 승패 → FinishAsync 연결"]:::plan
+
+    P1 --> P2 --> P3 --> P4 --> P5 --> P6
+    N3 --> P4
+    N2 --> P5
+
+    classDef plan fill:#e8f0fe,stroke:#2c5aa0
+```
+
+파란 상자 = 기획 결정이 있어야 시작 가능.
+
+---
+
+## 7. 목표 데이터 흐름 (요청서 원칙 기준)
+
+```mermaid
+sequenceDiagram
+    participant M as 메인 서버
+    participant S as 전투 서버
+    participant C as 클라이언트
+    M->>S: BattleSetup (맵 바이트·해시·시드·명단)
+    S->>S: MapValidator 확인 → MapAssetResolver로 서버 맵 인스턴스 생성
+    C->>S: 접속 (입장권 확인, 기존 그대로)
+    S-->>C: BattleStart (맵 바이트·해시)
+    C->>C: 해시 + MapValidator 확인
+    alt 확인 실패
+        C-->>S: 연결 종료 또는 실패 알림
+    else 확인 성공
+        C->>C: MapId로 씬/프리팹 로드 → MapLoaded
+        loop 고정 Tick
+            C->>S: PlayerInput (순번 포함)
+            S->>S: 입력 적용 → 충돌·영역 판정 → 상태 갱신
+            S-->>C: Snapshot (tick) / Event
+        end
+        S-->>C: BattleEnd
+        S->>M: 결과 보고 (1초 × 3회, 이후 방 해제)
+    end
+```
+
+---
+
+## 8. 위험 요소
+
+| 위험 | 내용 |
+| --- | --- |
+| 기획 미확정 | 맵 런타임 값이 정해지기 전에 구현하면 형식이 바뀔 때마다 proto·검증·데이터를 다시 고쳐야 함 |
+| proto 호환 | 런타임 필드를 추가할 때 메인 서버·전투 서버·클라이언트를 같이 배포해야 함 (해시 확인은 바이트 단위라 영향 없음) |
+| 씬 로드 순서 변경 | 재접속·씬 종료·로드 실패 시 이벤트 구독·연결 정리 경로가 늘어남 |
+| 방별 맵 인스턴스 | 방마다 충돌 프리팹을 만들면 메모리·로드 시간 증가, NavMesh 분리 방법 필요 |
+| 결정론 기대 | 고정 Tick만으로 리플레이 재현이 된다고 가정하면 안 됨 |
