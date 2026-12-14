@@ -186,6 +186,15 @@ GRAFTWAKE/Content/n3.v1.NetworkProfile/
 -n3Output <실행 파일 경로>    (기본 위 표의 Builds/ 경로)
 ```
 
+명령줄 빌드는 Unity 인자 `-buildTarget`도 함께 넣습니다 (2026-12-14). 에디터가 빌드할 플랫폼의 스크립트로 열려야 하기 때문입니다.
+
+```sh
+# 클라이언트
+Unity.exe -batchmode -quit -projectPath <GRAFTWAKE> -buildTarget Win64 -standaloneBuildSubtarget Player   -executeMethod N3.EditorTools.N3Build.BuildFromCommandLine -n3Target client -n3Network local -logFile <로그>
+# 전투 서버
+Unity.exe -batchmode -quit -projectPath <GRAFTWAKE> -buildTarget Linux64 -standaloneBuildSubtarget Server   -executeMethod N3.EditorTools.N3Build.BuildFromCommandLine -n3Target server -logFile <로그>
+```
+
 - 씬은 에디터의 Build Profiles Scene List가 아니라 **커밋된 목록 파일**을 씁니다 (2026-12-08). Scene List가 저장되는 `ProjectSettings/EditorBuildSettings.asset`은 git에서 빠져 있어서, 그 목록을 쓰면 작업자마다 결과가 다르고 CI는 씬이 없어 빌드가 실패합니다.
   - 클라이언트: GRAFTWAKE `Content/n3.v1.BuildScenes/client.json` (첫 번째가 시작 씬)
   - 전투 서버: `Content/n3.v1.BuildScenes/server.json` = `Assets/1.Scene/ServerBoot.unity` 하나. 방마다 쓰는 씬은 코드가 실행 중에 만듭니다.
@@ -197,7 +206,11 @@ GRAFTWAKE/Content/n3.v1.NetworkProfile/
 - 빌드하면 Unity가 빌드와 상관없는 설정 파일을 바꿔 둘 수 있습니다. 커밋 전에 되돌립니다.
   - `UnityConnectSettings.asset`(`m_Enabled` 0→1), `ShaderGraphSettings.asset`(줄바꿈만), URP 설정(`Assets/2.Model/PIpeLine/Settings/*`)의 셰이더 사전 필터 값, `GraphicsSettings.asset`
   - `ProjectSettings.asset`의 `bundleVersion`은 빌드 스크립트가 빌드 후 되돌려 저장합니다.
-- 전투 서버(Linux Dedicated Server)를 빌드하면 Unity가 에디터의 활성 플랫폼을 서버로 바꿔 둡니다. 그러면 에디터에서도 `UNITY_SERVER`가 정의되어 Client 어셈블리가 빠지므로, 빌드 스크립트가 빌드 후 원래 플랫폼으로 되돌립니다.
+- 전투 서버(Linux Dedicated Server)를 빌드하면 Unity가 에디터의 활성 플랫폼을 서버로 바꿔 둡니다. 그러면 에디터에서도 `UNITY_SERVER`가 정의되어 Client 어셈블리가 빠지므로, 메뉴 빌드는 빌드 후 원래 플랫폼으로 되돌립니다. 명령줄 빌드는 시간 때문에 되돌리지 않습니다.
+- 에디터가 서버 플랫폼인 채로 클라이언트를 빌드하면 빌드는 성공해도 씬의 UI 스크립트 연결이 모두 빠집니다 (2026-12-14 발견). 그래서 클라이언트 빌드 전에 에디터에 `N3.Client` 어셈블리가 있는지 확인하고, 없으면 빌드하지 않습니다.
+  - 명령줄: 실패(종료 코드 1)하고 `-buildTarget Win64 -standaloneBuildSubtarget Player`를 넣으라고 알림
+  - 메뉴: Windows로 전환한 뒤, 컴파일이 끝나면 다시 빌드하라고 알림 (전환 뒤 스크립트를 다시 불러와야 해서 같은 호출 안에서 이어서 빌드할 수 없음)
+- 에디터를 열 때 서버 플랫폼으로 남아 있으면 세션마다 한 번 경고하고 Windows로 전환할지 묻습니다 (`N3PlatformCheck`).
 
 ### 4.3 전투 서버 설정 (환경 변수)
 
