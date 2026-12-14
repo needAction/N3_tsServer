@@ -45,10 +45,11 @@ export function checkMaps(entries: readonly MapCheckEntry[]): CheckResult {
         error(`playerCount(${count.min}~${count.max}) 에 전투 방 인원 ${BATTLE_ROOM_CAPACITY}명이 포함되지 않습니다`);
     }
 
-    // 시작 인원: 2인 협동이라 두 사람이 있어야 플레이·진행이 됨
-    const required = message.startPolicy?.requiredPlayers;
-    if (message.startPolicy && required !== BATTLE_ROOM_CAPACITY)
-      error(`startPolicy.requiredPlayers 가 ${required} 입니다 (전투 방 인원 ${BATTLE_ROOM_CAPACITY}명이어야 함)`);
+    // 시작 인원: 방 시작 구역에 들어와야 웨이브가 시작되는 생존자 수.
+    // 기획 v08은 1 (먼저 들어온 생존자 1명으로 시작, 씬 전환만 2명). 방 인원을 넘을 수는 없다
+    const required = message.startPolicy?.requiredPlayers ?? 0;
+    if (message.startPolicy && (required < 1 || required > BATTLE_ROOM_CAPACITY))
+      error(`startPolicy.requiredPlayers 가 ${required} 입니다 (1~${BATTLE_ROOM_CAPACITY}명이어야 함)`);
 
     // ── 웨이브 ──
     const waves = message.spawnPolicy?.waves ?? [];

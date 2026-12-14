@@ -30,7 +30,7 @@ content/
 | **오류** (서버 시작 안 됨) | `mapId` 비어 있음, 여러 파일에 같은 `mapId` | 전투 서버가 맵을 거절하거나 맵을 구분할 수 없음 |
 | | `guideReview.mapMetadata.mapId` 값이 `mapId`와 다름 | |
 | | `playerCount`에 2명(전투 방 인원)이 포함되지 않음, min > max | |
-| | `startPolicy.requiredPlayers`가 2가 아님 (2인 협동) | |
+| | `startPolicy.requiredPlayers`가 1~2가 아님 (방 시작 인원. 기획 v08은 1: 먼저 들어온 생존자 1명으로 시작, 씬 전환만 2명) | |
 | | 웨이브 번호가 1부터 차례가 아님, `totalCount` 0 | |
 | | `validation.normalWaveTotals`·`normalPlannedSpawnCount`가 웨이브 값과 다름 | |
 | | `worldUnitToMeters`가 0 이하 | |
