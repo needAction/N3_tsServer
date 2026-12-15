@@ -85,7 +85,7 @@
     "lastNormalWaveDoesNotUnlockExit": true,
     "onLastNormalWaveCompleted": "activate_objective_timer_and_pressure_spawns_immediately",
     "exitEnabledBy": "map_specific_gimmick_solved",
-    "gimmickInteractionForRoom1_1": "door_button_interaction",
+    "gimmickInteractionForRoom1_1": "door_interaction",
     "gimmickResourceId": null,
     "onObjectiveSolved": "stop_objective_timer_stop_new_pressure_spawns_unlock_room_passage",
     "requiresPressureEnemiesDefeated": false,
@@ -771,7 +771,7 @@
     "nodes": [
       {
         "label": "1-1",
-        "gimmick": "door_button_interaction"
+        "gimmick": "door_interaction"
       },
       {
         "label": "1-2",
