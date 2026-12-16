@@ -102,7 +102,7 @@ describe('Swagger UI / OpenAPI', () => {
     const body = op.requestBody.content['application/x-protobuf'].schema;
     assert.equal(body.$ref, '#/components/schemas/n3.v1.BattlePresence');
     for (const status of ['204', '400', '401', '404', '409']) assert.ok(op.responses[status]);
-    assert.ok(op.description.includes('10초'));
+    assert.ok(op.description.includes('준비 중 10초, 전투 중 60초'));
     assert.ok(op.description.includes('RUNNING'));
   });
 

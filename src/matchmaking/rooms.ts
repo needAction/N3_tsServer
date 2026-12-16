@@ -7,7 +7,8 @@ import { generateMap, type BattleMap } from './map.js';
 const ROOM_SIZE = 2;
 const PRESENCE_TIMEOUT_MS = 10_000; // 생존 신호가 10초 이상 끊기면 대기 중인 방에서 내보냄
 export const BATTLE_TIMEOUT_MS = 60 * 60_000; // 전투 결과가 이 시간 안에 오지 않으면 시작된 방을 지움
-export const BATTLE_PRESENCE_TIMEOUT_MS = 10_000;
+export const BATTLE_PRESENCE_PREPARED_TIMEOUT_MS = 10_000;
+export const BATTLE_PRESENCE_RUNNING_TIMEOUT_MS = 60_000;
 const INVITE_TTL_MS = 30_000;
 export const MAX_TITLE_LENGTH = 20; // 방 제목 최대 글자 수 (유니코드 문자 기준)
 
@@ -150,9 +151,12 @@ export function expirePresence(now = Date.now()): void {
   }
   for (const room of rooms.values()) {
     if (room.state !== 'started') continue;
-    const lostBattleServer = room.battlePresence != null
-      && now - room.battlePresence.lastSeenAt >= BATTLE_PRESENCE_TIMEOUT_MS;
+    const presence = room.battlePresence;
+    const timeout = presence?.phase === 'running' ? BATTLE_PRESENCE_RUNNING_TIMEOUT_MS : BATTLE_PRESENCE_PREPARED_TIMEOUT_MS;
+    const lostBattleServer = presence != null && now - presence.lastSeenAt >= timeout;
     if (lostBattleServer || now - room.startedAt > BATTLE_TIMEOUT_MS) {
+      if (lostBattleServer && presence)
+        console.warn(`[rooms] 전투 서버 생존 신호 끊김으로 방 정리: 방 ${room.roomId} #${room.roomNo}, 단계 ${presence.phase}, 마지막 신호 ${(now - presence.lastSeenAt) / 1000}초 전`);
       deleteRoom(room);
       // 만료된 전투를 서버 재시작 시 되살리지 않도록 저장 사본도 제거합니다.
       void removeStartedRoom(room.roomId).catch((err: unknown) =>

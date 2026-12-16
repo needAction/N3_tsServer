@@ -52,4 +52,4 @@ const room = await post('/invites/accept', tokenB, RoomSchema, { schema: AcceptI
 console.log(`시작된 방을 만들었습니다 (메인 서버 ${url})`);
 console.log(`  room_id : ${room.roomId}`);
 console.log(`  players : ${playerA}, ${playerB}`);
-console.log('전투 서버의 생존 신호로 방을 유지합니다. 첫 신호 이후 10초 단절 시 정리하며, 최장 유지 시간은 1시간입니다.');
+console.log('전투 서버의 생존 신호로 방을 유지합니다. 첫 신호 이후 준비 중 10초, 전투 중 60초 단절 시 정리하며, 최장 유지 시간은 1시간입니다.');

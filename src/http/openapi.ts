@@ -53,7 +53,7 @@ const OPERATIONS: Operation[] = [
     summary: '전투 서버의 방 준비·게임 진행 상태 및 생존 신호',
     description: '방별로 1~3초마다 전송한다. PREPARED(1)는 방 준비, RUNNING(2)은 실제 게임 진행을 뜻하며 준비 ACK와 구분된다. ' +
       'RUNNING 이후 늦게 온 PREPARED는 진행 상태를 되돌리지 않는다. 메인 서버 수신 시각으로 생존 시간을 계산한다. ' +
-      '첫 상태 보고부터 감시가 활성화되며, 10초 이상 끊기면 방·계정 연결·저장 사본을 정리한다. 만료된 방을 늦은 보고로 되살리지 않는다. ' +
+      '첫 상태 보고부터 감시가 활성화되며, 준비 중 10초, 전투 중 60초 이상 끊기면 방·계정 연결·저장 사본을 정리한다. 만료된 방을 늦은 보고로 되살리지 않는다. ' +
       '기존 전투 서버와의 호환을 위해 한 번도 보고하지 않은 방은 종전 1시간 만료 정책을 유지한다. 정상 종료와 중단은 기존 result/abort API로 보고한다.',
     request: { schema: BattlePresenceSchema, example: { roomId: 'ROOM_ID', phase: BattlePresencePhase.RUNNING } },
     errors: { 400: 'room_id가 비었거나 phase가 유효하지 않음', 401: '내부 API 키가 없거나 틀림', 404: '없거나 이미 정리된 방', 409: '아직 준비되지 않은 대기방 또는 준비 중인 방' },
