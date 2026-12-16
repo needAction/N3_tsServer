@@ -44,6 +44,20 @@ message BattleSetupAck {
   bytes map_sha256 = 2; // 전투 서버가 받은 map_data 로 직접 계산한 값
 }
 
+// 준비 ACK와 실제 게임 진행 상태를 구분합니다. 종료는 기존 result/abort API를 사용합니다.
+enum BattlePresencePhase {
+  BATTLE_PRESENCE_PHASE_UNSPECIFIED = 0;
+  BATTLE_PRESENCE_PHASE_PREPARED = 1;
+  BATTLE_PRESENCE_PHASE_RUNNING = 2;
+}
+
+// POST /internal/battles/presence -> 204. 전투 서버가 방별로 1~3초마다 전송합니다.
+// 메인 서버 수신 시각으로 생존 여부를 판단합니다. RUNNING 이후 PREPARED로 되돌리지 않습니다.
+message BattlePresence {
+  string room_id = 1;
+  BattlePresencePhase phase = 2;
+}
+
 // POST /internal/battles/result 요청: 전투 결과 보고 (응답 204)
 message BattleResult {
   string room_id = 1;

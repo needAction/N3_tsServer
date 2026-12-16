@@ -2,9 +2,9 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../../config/index.js';
 import { ErrorCode, ErrorResponseSchema } from '../../generated/n3/v1/common_pb.js';
-import { BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema } from '../../generated/n3/v1/internal_pb.js';
+import { BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema, BattlePresenceSchema, BattlePresencePhase } from '../../generated/n3/v1/internal_pb.js';
 import { abortBattle, saveBattleResult } from '../../matchmaking/battleResults.js';
-import { getStartedRoom, toBattleSetup } from '../../matchmaking/rooms.js';
+import { getStartedRoom, toBattleSetup, reportBattlePresence, MatchError } from '../../matchmaking/rooms.js';
 import { protoRoute, sendProto } from '../protobuf.js';
 
 function isValidKey(key: unknown): boolean {
@@ -28,6 +28,14 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
   protoRoute(app, { path: '/battles/setup', request: BattleSetupRequestSchema, response: BattleSetupSchema }, ({ roomId }) =>
     toBattleSetup(getStartedRoom(roomId)),
   );
+
+  // 전투 서버가 준비·진행 상태를 보고하며, 수신 시각을 전투 생존 기준으로 사용합니다.
+  protoRoute(app, { path: '/battles/presence', request: BattlePresenceSchema }, ({ roomId, phase }) => {
+    if (phase !== BattlePresencePhase.PREPARED && phase !== BattlePresencePhase.RUNNING)
+      throw new MatchError(400, 'valid battle phase is required');
+    if (reportBattlePresence(roomId, phase === BattlePresencePhase.RUNNING ? 'running' : 'prepared'))
+      app.log.info({ roomId, phase: BattlePresencePhase[phase] }, '전투 서버 상태 수신');
+  });
 
   // 전투 종료 시: 결과 보고
   protoRoute(app, { path: '/battles/result', request: BattleResultSchema }, async ({ roomId, winnerIds }) => {

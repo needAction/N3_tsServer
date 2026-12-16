@@ -88,7 +88,7 @@ describe('Swagger UI / OpenAPI', () => {
       name: 'x-internal-key',
       description: doc.components.securitySchemes.internalKey.description,
     });
-    for (const path of ['/internal/battles/setup', '/internal/battles/result', '/internal/battles/abort']) {
+    for (const path of ['/internal/battles/setup', '/internal/battles/result', '/internal/battles/abort', '/internal/battles/presence']) {
       const op = doc.paths[path].post;
       assert.deepEqual(op.security, [{ internalKey: [] }]);
       assert.ok(op.responses['401']);
@@ -97,9 +97,18 @@ describe('Swagger UI / OpenAPI', () => {
     assert.ok(!raw.includes('test-internal-key') && !raw.includes('dev-internal-key'));
   });
 
+  test('전투 상태 보고 스키마와 오류·생존 정책이 문서에 포함된다', () => {
+    const op = doc.paths['/internal/battles/presence'].post;
+    const body = op.requestBody.content['application/x-protobuf'].schema;
+    assert.equal(body.$ref, '#/components/schemas/n3.v1.BattlePresence');
+    for (const status of ['204', '400', '401', '404', '409']) assert.ok(op.responses[status]);
+    assert.ok(op.description.includes('10초'));
+    assert.ok(op.description.includes('RUNNING'));
+  });
+
   test('문서의 경로 목록 = 실제 라우트 (/docs 제외)', () => {
     const actual = [...registered].sort();
-    assert.equal(actual.length, 17);
+    assert.equal(actual.length, 18);
     const documented = DOCUMENTED_ROUTES.map((r) => `${r.method} ${r.path}`).sort();
     assert.deepEqual(documented, actual);
     for (const r of DOCUMENTED_ROUTES) assert.ok(doc.paths[r.path][r.method.toLowerCase()], `${r.method} ${r.path}`);

@@ -39,8 +39,8 @@ let signingKey: SigningKey | undefined;
 const ticketKey = () => (signingKey ??= parseSigningKey(config.battleTicketSigningKey));
 
 /** 토큰으로 확인한 요청자. 접속 시각도 갱신한다 */
-function player(req: FastifyRequest): string {
-  rooms.touch(req.playerId);
+function player(req: FastifyRequest, roomHeartbeat = true): string {
+  rooms.touch(req.playerId, Date.now(), roomHeartbeat);
   return req.playerId;
 }
 
@@ -48,8 +48,13 @@ function player(req: FastifyRequest): string {
 export async function roomRoutes(app: FastifyInstance): Promise<void> {
   requireAuth(app);
 
+  // 클라이언트 요청이 없어도 만료 정리를 실행합니다. 서버 종료 시 타이머도 해제합니다.
+  const expiryTimer = setInterval(() => rooms.expirePresence(), 250);
+  expiryTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(expiryTimer); });
+
   protoRoute(app, { method: 'get', path: '/rooms', response: RoomListSchema }, (_, req) => {
-    player(req);
+    player(req, false);
     return { rooms: rooms.listRooms().map(toRoom) };
   });
 
@@ -89,11 +94,11 @@ export async function roomRoutes(app: FastifyInstance): Promise<void> {
   });
 
   protoRoute(app, { path: '/invites', request: InviteRequestSchema, response: InviteSchema }, ({ targetId }, req) =>
-    toInvite(rooms.sendInvite(player(req), targetId)),
+    toInvite(rooms.sendInvite(player(req, false), targetId)),
   );
 
   protoRoute(app, { path: '/invites/list', response: InviteListSchema }, (_, req) => ({
-    invites: rooms.listInvites(player(req)).map(toInvite),
+    invites: rooms.listInvites(player(req, false)).map(toInvite),
   }));
 
   protoRoute(app, { path: '/invites/accept', request: AcceptInviteRequestSchema, response: RoomSchema }, async ({ inviteId }, req) => {

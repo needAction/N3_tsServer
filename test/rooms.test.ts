@@ -29,6 +29,25 @@ internalApp.log.level = 'silent';
 before(() => Promise.all([app.ready(), internalApp.ready()]));
 after(() => Promise.all([app.close(), internalApp.close()]));
 
+test('요청 없이도 서버 타이머가 10초 만료 방을 정리한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  const timerApp = buildServer();
+  timerApp.log.level = 'silent';
+  try {
+    await timerApp.ready();
+    const id = `timer-${randomUUID()}`;
+    rooms.touch(id);
+    rooms.createRoom(id);
+    t.mock.timers.tick(9_999);
+    assert.equal(rooms.getMyRoom(id).hostId, id);
+    t.mock.timers.tick(1);
+    assert.throws(() => rooms.getMyRoom(id), { statusCode: 404 });
+  } finally {
+    await timerApp.close();
+    t.mock.timers.reset();
+  }
+});
+
 async function post<T extends DescMessage>(url: string, schema: T, body: MessageInitShape<T>) {
   const res = await app.inject({
     method: 'POST',
@@ -286,7 +305,7 @@ describe('전투 입장권 (/rooms/battle-ticket)', () => {
     await ok('/rooms/ready', b, { ready: true });
     await ok('/rooms/start', a);
 
-    rooms.touch(undefined, Date.now() + 16_000); // 접속 끊김 기준(15초) 넘게 아무 요청 없음
+    rooms.expirePresence(Date.now() + 10_000); // 접속 끊김 기준(10초) 이상 아무 요청 없음
     for (const p of [a, b]) {
       assert.equal((await ok('/rooms/mine', p)).roomId, roomId);
       assert.equal((await ticket(p)).statusCode, 200);
@@ -296,12 +315,14 @@ describe('전투 입장권 (/rooms/battle-ticket)', () => {
   test('대기 중인 방은 요청이 끊기면 내보낸다 (입장 유저 퇴장, 방장이면 방 삭제)', async () => {
     const { a, b, roomId } = await twoPlayers();
     await ok('/rooms/mine', a);
-    rooms.touch(a, Date.now() + 16_000); // a 만 계속 요청, b 는 끊김
+    const now = Date.now();
+    rooms.touch(a, now + 9_000); // 방장은 10초 전에 생존 신호를 보냄
+    rooms.expirePresence(now + 10_000); // 참가자만 10초 이상 끊김
     const room = await ok('/rooms/mine', a);
     assert.deepEqual(room.members.map((m) => m.playerId), [a]);
     assert.equal((await asPlayer(app, b, '/rooms/mine')).statusCode, 404);
 
-    rooms.touch(undefined, Date.now() + 32_000); // 방장도 끊김
+    rooms.expirePresence(now + 20_000); // 방장도 끊김
     assert.equal((await asPlayer(app, a, '/rooms/mine')).statusCode, 404);
     assert.equal((await battleSetup(roomId)).status, 404);
   });

@@ -5,8 +5,9 @@ import { generateMap, type BattleMap } from './map.js';
 // 메모리 기반 방 / 초대 관리 (서버 1대 기준).
 // 대기 중인 방과 초대는 재시작하면 사라진다. 시작된 방은 저장소(StartedRoomStore)에 저장해 두고 재시작 때 되살린다.
 const ROOM_SIZE = 2;
-const PRESENCE_TIMEOUT_MS = 15_000; // 이 시간 동안 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냄
+const PRESENCE_TIMEOUT_MS = 10_000; // 생존 신호가 10초 이상 끊기면 대기 중인 방에서 내보냄
 export const BATTLE_TIMEOUT_MS = 60 * 60_000; // 전투 결과가 이 시간 안에 오지 않으면 시작된 방을 지움
+export const BATTLE_PRESENCE_TIMEOUT_MS = 10_000;
 const INVITE_TTL_MS = 30_000;
 export const MAX_TITLE_LENGTH = 20; // 방 제목 최대 글자 수 (유니코드 문자 기준)
 
@@ -22,6 +23,8 @@ export interface Room {
   seed: number; // 시작 전에는 0
   map: BattleMap | undefined; // 시작 전에는 없음
   startedAt: number;
+  // 첫 Internal 생존 보고부터 감시를 시작합니다. 기존 전투 서버와 단계적으로 연동하기 위함입니다.
+  battlePresence?: { phase: 'prepared' | 'running'; lastSeenAt: number };
 }
 
 export interface Invite {
@@ -112,6 +115,7 @@ export function resetForTests(): void {
   rooms.clear();
   playerRoom.clear();
   lastSeen.clear();
+  roomLastSeen.clear();
   invites.clear();
   starting.clear();
 }
@@ -119,21 +123,41 @@ export function resetForTests(): void {
 const rooms = new Map<string, Room>();
 const playerRoom = new Map<string, string>(); // playerId -> roomId
 const lastSeen = new Map<string, number>();
+const roomLastSeen = new Map<string, number>(); // 로비 목록 조회는 룸 생존 신호가 아닙니다.
 const invites = new Map<string, Invite>();
 
-/** 모든 요청 처음에 호출: 요청한 플레이어의 접속 시각 갱신 + 만료 정리 */
-export function touch(playerId?: string, now = Date.now()): void {
+/** 요청 수신 전에 만료를 정리해야 오래된 방이 재접속으로 되살아나지 않습니다. */
+export function touch(playerId?: string, now = Date.now(), roomHeartbeat = true): void {
+  expirePresence(now);
   if (playerId) lastSeen.set(playerId, now);
+  if (playerId && roomHeartbeat) roomLastSeen.set(playerId, now);
+}
+
+/** 요청이 없어도 서버 타이머가 호출하는 만료 정리입니다. */
+export function expirePresence(now = Date.now()): void {
   for (const [id, t] of lastSeen) {
-    if (now - t > PRESENCE_TIMEOUT_MS) {
-      lastSeen.delete(id);
+    if (now - t >= PRESENCE_TIMEOUT_MS) lastSeen.delete(id);
+  }
+  for (const [id, t] of roomLastSeen) {
+    if (now - t >= PRESENCE_TIMEOUT_MS) {
+      // 시작 실패로 대기 상태에 복귀하면 다음 검사에서 정리할 수 있도록 기록을 보존합니다.
+      if (findRoom(id)?.state === 'starting') continue;
+      roomLastSeen.delete(id);
       // 전투 중에는 메인 서버로 요청이 없으므로 시작된 방은 그대로 둔다 (전투 서버 재시작 뒤 입장권을 다시 받아야 함).
       // 시작된 방은 전투 결과나 BATTLE_TIMEOUT_MS 로 정리된다.
       if (findRoom(id)?.state === 'waiting') leaveRoom(id);
     }
   }
   for (const room of rooms.values()) {
-    if (room.state === 'started' && now - room.startedAt > BATTLE_TIMEOUT_MS) deleteRoom(room);
+    if (room.state !== 'started') continue;
+    const lostBattleServer = room.battlePresence != null
+      && now - room.battlePresence.lastSeenAt >= BATTLE_PRESENCE_TIMEOUT_MS;
+    if (lostBattleServer || now - room.startedAt > BATTLE_TIMEOUT_MS) {
+      deleteRoom(room);
+      // 만료된 전투를 서버 재시작 시 되살리지 않도록 저장 사본도 제거합니다.
+      void removeStartedRoom(room.roomId).catch((err: unknown) =>
+        console.warn('[rooms] 만료 전투 저장 사본 삭제 실패, TTL 정리 대기', room.roomId, err));
+    }
   }
   for (const [id, inv] of invites) if (now > inv.expiresAt) invites.delete(id);
 }
@@ -211,6 +235,7 @@ export function canStart(room: Room): boolean {
 
 /** 방 나가기. 방장이 나가면 방이 없어진다. */
 export function leaveRoom(playerId: string): void {
+  roomLastSeen.delete(playerId);
   const room = findRoom(playerId);
   if (!room) return;
   playerRoom.delete(playerId);
@@ -255,6 +280,20 @@ export function getStartedRoom(roomId: string): Room {
   const room = findStartedRoom(roomId);
   if (!room) throw new MatchError(404, 'battle not found');
   return room;
+}
+
+/** 전투 서버 전용 상태 보고. 클라이언트 요청으로 전투 생존 시간을 갱신할 수 없습니다. */
+export function reportBattlePresence(roomId: string, phase: 'prepared' | 'running', now = Date.now()): boolean {
+  if (!roomId.trim()) throw new MatchError(400, 'room_id is required');
+  // 늦은 보고로 이미 만료된 전투를 되살리지 않습니다.
+  expirePresence(now);
+  const room = rooms.get(roomId);
+  if (!room) throw new MatchError(404, 'battle not found');
+  if (room.state !== 'started') throw new MatchError(409, 'battle is not prepared');
+  const nextPhase = room.battlePresence?.phase === 'running' ? 'running' : phase;
+  const changed = room.battlePresence?.phase !== nextPhase;
+  room.battlePresence = { phase: nextPhase, lastSeenAt: now };
+  return changed;
 }
 
 /** 시작된 방 조회. 없으면 undefined (결과 저장 후 재전송 판별용) */
@@ -312,7 +351,12 @@ function addRoom(playerIds: string[], title: string): Room {
 
 function deleteRoom(room: Room): void {
   rooms.delete(room.roomId);
-  for (const p of room.playerIds) if (playerRoom.get(p) === room.roomId) playerRoom.delete(p);
+  for (const p of room.playerIds) {
+    if (playerRoom.get(p) === room.roomId) {
+      playerRoom.delete(p);
+      roomLastSeen.delete(p);
+    }
+  }
 }
 
 /** 진행 중인 시작 (roomId -> 전투 서버 전달 결과) */

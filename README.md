@@ -177,7 +177,7 @@ echo 'room_id: "ROOM_ID"' \
   - 시작 요청이 중복되어도 시드·맵은 처음 한 번만 만들어집니다.
 - **초대 매칭**: A `/invites` → B `/invites/list` 로 확인 → B `/invites/accept` → 바로 `ROOM_STATE_STARTED`
 - **Unity 시작 버튼**: 방장 화면에서만 표시하고, 응답받은 `Room`의 `can_start`로 활성/비활성을 정합니다 (`/rooms/mine` 폴링, `/rooms/ready`·`/rooms/join` 응답 모두 동일). 클라이언트에서 조건을 따로 계산하지 않습니다. 버튼을 누르면 `/rooms/start`를 보내고, 409가 오면 (그 사이 준비 취소·퇴장) `/rooms/mine`으로 다시 갱신합니다. 응답 또는 폴링에서 `state == ROOM_STATE_STARTED`가 되면 양쪽 모두 `room_id`로 전투 서버에 접속하고, 맵은 전투 서버에서 받습니다.
-- 클라이언트는 1~3초마다 `/rooms/mine`(방에 있을 때) 또는 `/invites/list`(로비에 있을 때)를 호출합니다. 15초 넘게 요청이 없으면 접속 끊김으로 보고 대기 중인 방에서 내보냅니다.
+- 클라이언트는 방에서 1~3초마다 `/rooms/mine` 생존 신호를 보냅니다. 룸 생존 신호가 10초 이상 없으면 서버가 주기적으로 정리합니다(검사 주기 250ms). 방장이 끊기면 방을 삭제하고, 참가자가 끊기면 해당 참가자만 퇴장시킵니다. 로비의 방 목록 조회는 룸 생존 신호가 아닙니다. 시작된 전투 방은 기존 전투 종료·만료 정책을 유지합니다.
 - 방, 초대는 서버 메모리에 있습니다 (서버 1대 기준). 재시작하면 대기 중인 방과 초대는 사라지고, **시작된 방은 MongoDB `started_rooms`에서 되살아납니다** (전투 결과 보고가 끊기지 않게).
 
 ### 내부 API (전투 동기화 서버 전용)
@@ -188,9 +188,14 @@ echo 'room_id: "ROOM_ID"' \
 | 메서드 | 경로 | 요청 → 응답 (`n3.v1.*`) | 설명 |
 | --- | --- | --- | --- |
 | POST | `/internal/battles/setup` | `BattleSetupRequest` → `BattleSetup` | 예비 경로: 밀어 넣기를 받지 못한 방의 전투 정보 다시 받기 (밀어 넣기와 같은 내용) |
+| POST | `/internal/battles/presence` | `BattlePresence` → 204 | 전투 서버가 준비·진행 상태와 생존 신호를 방별로 보고 |
 | POST | `/internal/battles/result` | `BattleResult` → 204 | 전투 결과 보고. MongoDB `battle_results`에 저장하고 방을 정리 |
 
 - 반대 방향(메인 서버 → 전투 서버)은 전투 서버의 `POST /battles/setup`(`BattleSetup` → `BattleSetupAck`)입니다. 흐름·응답별 처리·테스트 방법은 [docs/BATTLE_SETUP_PUSH.md](docs/BATTLE_SETUP_PUSH.md).
+- 전투 담당자는 `BattlePresence { room_id, phase }`를 방별로 1~3초마다 전송합니다. `phase=1(PREPARED)`은 준비 완료, `phase=2(RUNNING)`은 실제 게임 진행이며 준비 ACK만으로 RUNNING으로 처리하지 않습니다. 종료·전원 이탈 등은 기존 result/abort로 보고합니다.
+- 첫 presence 수신부터 메인 서버의 10초 감시가 활성화됩니다. 클라이언트의 방 조회·입장권 요청은 이 시간을 갱신하지 않습니다. 늦은 PREPARED는 RUNNING을 되돌리지 않으며, 이미 만료된 방은 404로 거절합니다. 기존 송신부와의 호환을 위해 한 번도 보고하지 않은 방은 기존 1시간 정책을 유지합니다. 메인 서버 재시작 후에도 첫 보고부터 감시를 재개합니다.
+- 상태 보고가 10초 이상 끊기면 전적을 생성하지 않고 방·계정 연결을 제거하고 저장 사본도 삭제 요청합니다. DB 삭제 실패는 로그를 남기며 저장소 TTL이 최종 정리합니다.
+- GRAFTWAKE 전투 서버의 송신부가 연결되어 있습니다. 방 생성 후 대기·로딩 상태에서는 PREPARED, 모두 준비되어 InBattle에 진입하면 RUNNING을 전송합니다. 방별 중복 없이 2초 간격·요청당 1초 제한이며, 상태 전환은 다음 서버 Update에서 즉시 보냅니다. 종료된 방은 송신을 중단하고, 404는 로컬 전투방 종료로 처리합니다. 준비 ACK 전후의 409 및 일시적인 오류는 다음 주기에 재시도합니다.
 - 시드와 맵 ID는 `battle_results`에도 저장됩니다 (버그 재현 시 같은 판을 다시 만들기 위함).
 - 결과 보고가 실패(5xx)하면 방이 남아 있으므로 다시 보내면 됩니다.
 - 결과는 방마다 한 건만 저장됩니다(`_id` = `room_id`). 이미 저장된 방에 **같은 결과**(승자 집합이 같음, 순서 무관)를 다시 보내면 204, **다른 결과**를 보내면 409.
