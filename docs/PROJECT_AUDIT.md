@@ -57,6 +57,7 @@ create/join → waiting → ready → host start
 → seed/map 생성 → 전투 서버로 BattleSetup 밀어 넣기 → ack 해시 확인
 → STARTED → started_rooms 저장 (HTTP 라우트)
 → battle-ticket → Mirror 접속 → BattleStart(맵 바이트·해시)
+STARTED → (전투 서버) PREPARED/RUNNING 생존 신호 2초 간격 → result/abort 또는 presence 만료로 정리
 ```
 
 밀어 넣기가 실패하면 방은 WAITING 으로 돌아가고 503 을 돌려준다 (자세한 내용: [`BATTLE_SETUP_PUSH.md`](BATTLE_SETUP_PUSH.md)).
