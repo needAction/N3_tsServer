@@ -158,7 +158,7 @@ const OPERATIONS: Operation[] = [
     path: '/rooms/mine',
     tag: 'rooms',
     summary: '내 방 상태 (1~3초 폴링용)',
-    description: 'Unity 는 이 응답의 `state`, `can_start` 로 화면을 갱신한다. 대기방 생존 신호가 10초 이상 없으면 서버가 정리한다(검사 주기 250ms). STARTED 가 되면 room_id 로 전투 서버에 접속한다. 전투방 생존 여부는 전투 서버의 Internal 상태 보고로 관리한다.',
+    description: 'Unity 는 이 응답의 `state`, `can_start` 로 화면을 갱신한다. 대기방 생존 신호가 10초 이상 없으면 서버가 정리한다(가장 빠른 만료 시각에 맞춘 타이머로 검사). STARTED 가 되면 room_id 로 전투 서버에 접속한다. 전투방 생존 여부는 전투 서버의 Internal 상태 보고로 관리한다.',
     response: RoomSchema,
     errors: { 401: UNAUTHORIZED, 404: '방에 있지 않음' },
   },

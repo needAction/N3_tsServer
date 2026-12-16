@@ -30,7 +30,7 @@ before(() => Promise.all([app.ready(), internalApp.ready()]));
 after(() => Promise.all([app.close(), internalApp.close()]));
 
 test('요청 없이도 서버 타이머가 10초 만료 방을 정리한다', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const timerApp = buildServer();
   timerApp.log.level = 'silent';
   try {

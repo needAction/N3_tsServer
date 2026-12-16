@@ -109,6 +109,7 @@ export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'roomNo' | 'host
   };
   rooms.set(room.roomId, room);
   for (const p of room.playerIds) if (!playerRoom.has(p)) playerRoom.set(p, room.roomId);
+  noteExpiry(room.startedAt + BATTLE_TIMEOUT_MS + 1);
 }
 
 /** 테스트 전용: 메모리 상태를 비워 서버 재시작을 흉내 낸다 */
@@ -119,6 +120,10 @@ export function resetForTests(): void {
   roomLastSeen.clear();
   invites.clear();
   starting.clear();
+  if (expiryTimer) clearTimeout(expiryTimer);
+  expiryTimer = undefined;
+  expiryTimerAt = Infinity;
+  nextExpiryAt = Infinity;
 }
 
 const rooms = new Map<string, Room>();
@@ -127,43 +132,101 @@ const lastSeen = new Map<string, number>();
 const roomLastSeen = new Map<string, number>(); // 로비 목록 조회는 룸 생존 신호가 아닙니다.
 const invites = new Map<string, Invite>();
 
-/** 요청 수신 전에 만료를 정리해야 오래된 방이 재접속으로 되살아나지 않습니다. */
-export function touch(playerId?: string, now = Date.now(), roomHeartbeat = true): void {
-  expirePresence(now);
-  if (playerId) lastSeen.set(playerId, now);
-  if (playerId && roomHeartbeat) roomLastSeen.set(playerId, now);
+// ── 만료 예약 ──
+// 주기적으로 전부 훑지 않고, 가장 빠른 만료 시각에만 타이머 하나를 건다 (아무것도 만료되지 않으면 검사하지 않음).
+// 불변식: nextExpiryAt 은 모든 기록의 만료 시각 이하다. 새 기록은 noteExpiry() 로 앞당기고,
+// 기록이 갱신되어 만료가 늦춰지면 그대로 두었다가 그 시각에 한 번 검사하면서 정확한 값으로 다시 계산한다.
+let nextExpiryAt = Infinity;
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+let expiryTimerAt = Infinity;
+const MAX_TIMER_DELAY_MS = 2_147_483_647; // setTimeout 최대 지연
+
+/** at 시각에 만료되는 기록이 생겼음을 알린다 */
+function noteExpiry(at: number): void {
+  if (at < nextExpiryAt) nextExpiryAt = at;
+  scheduleExpiry();
 }
 
-/** 요청이 없어도 서버 타이머가 호출하는 만료 정리입니다. */
+function scheduleExpiry(): void {
+  if (nextExpiryAt === Infinity) return;
+  if (expiryTimer && expiryTimerAt <= nextExpiryAt) return; // 이미 같거나 더 이른 타이머가 있음
+  if (expiryTimer) clearTimeout(expiryTimer);
+  expiryTimerAt = nextExpiryAt;
+  expiryTimer = setTimeout(() => {
+    expiryTimer = undefined;
+    expiryTimerAt = Infinity;
+    expireDue(Date.now());
+  }, Math.min(MAX_TIMER_DELAY_MS, Math.max(0, nextExpiryAt - Date.now())));
+  expiryTimer.unref?.(); // 타이머 때문에 프로세스가 끝나지 않는 일이 없게
+}
+
+/** 테스트 전용: 다음 만료 검사 예정 시각 (없으면 Infinity) */
+export function nextExpiryForTests(): number {
+  return nextExpiryAt;
+}
+
+/** 만료 시각이 된 기록이 있을 때만 정리한다 (요청·전투 서버 보고·타이머에서 호출) */
+function expireDue(now: number): void {
+  if (now >= nextExpiryAt) expirePresence(now);
+  else scheduleExpiry();
+}
+
+/** 요청 수신 전에 만료를 정리해야 오래된 방이 재접속으로 되살아나지 않습니다. */
+export function touch(playerId?: string, now = Date.now(), roomHeartbeat = true): void {
+  expireDue(now);
+  if (!playerId) return;
+  lastSeen.set(playerId, now);
+  if (roomHeartbeat) roomLastSeen.set(playerId, now);
+  noteExpiry(now + PRESENCE_TIMEOUT_MS);
+}
+
+/**
+ * 만료 정리: 모든 기록을 검사해 지난 것을 지우고, 다음 만료 시각을 다시 계산해 타이머를 건다.
+ * 평소에는 expireDue 가 만료 시각에만 부른다. 테스트는 시각을 넘겨 직접 불러 경계값을 확인한다.
+ */
 export function expirePresence(now = Date.now()): void {
+  let next = Infinity;
+  const consider = (at: number) => { if (at < next) next = at; };
   for (const [id, t] of lastSeen) {
     if (now - t >= PRESENCE_TIMEOUT_MS) lastSeen.delete(id);
+    else consider(t + PRESENCE_TIMEOUT_MS);
   }
   for (const [id, t] of roomLastSeen) {
     if (now - t >= PRESENCE_TIMEOUT_MS) {
-      // 시작 실패로 대기 상태에 복귀하면 다음 검사에서 정리할 수 있도록 기록을 보존합니다.
-      if (findRoom(id)?.state === 'starting') continue;
+      // 시작 실패로 대기 상태에 복귀하면 다음 검사에서 정리할 수 있도록 기록을 보존합니다 (1초 뒤 다시 확인).
+      if (findRoom(id)?.state === 'starting') {
+        consider(now + 1_000);
+        continue;
+      }
       roomLastSeen.delete(id);
       // 전투 중에는 메인 서버로 요청이 없으므로 시작된 방은 그대로 둔다 (전투 서버 재시작 뒤 입장권을 다시 받아야 함).
       // 시작된 방은 전투 결과나 BATTLE_TIMEOUT_MS 로 정리된다.
       if (findRoom(id)?.state === 'waiting') leaveRoom(id);
-    }
+    } else consider(t + PRESENCE_TIMEOUT_MS);
   }
   for (const room of rooms.values()) {
     if (room.state !== 'started') continue;
     const presence = room.battlePresence;
     const timeout = presence?.phase === 'running' ? BATTLE_PRESENCE_RUNNING_TIMEOUT_MS : BATTLE_PRESENCE_PREPARED_TIMEOUT_MS;
     const lostBattleServer = presence != null && now - presence.lastSeenAt >= timeout;
-    if (lostBattleServer || now - room.startedAt > BATTLE_TIMEOUT_MS) {
-      if (lostBattleServer && presence)
-        console.warn(`[rooms] 전투 서버 생존 신호 끊김으로 방 정리: 방 ${room.roomId} #${room.roomNo}, 단계 ${presence.phase}, 마지막 신호 ${(now - presence.lastSeenAt) / 1000}초 전`);
-      deleteRoom(room);
-      // 만료된 전투를 서버 재시작 시 되살리지 않도록 저장 사본도 제거합니다.
-      void removeStartedRoom(room.roomId).catch((err: unknown) =>
-        console.warn('[rooms] 만료 전투 저장 사본 삭제 실패, TTL 정리 대기', room.roomId, err));
+    if (!(lostBattleServer || now - room.startedAt > BATTLE_TIMEOUT_MS)) {
+      consider(room.startedAt + BATTLE_TIMEOUT_MS + 1);
+      if (presence) consider(presence.lastSeenAt + timeout);
+      continue;
     }
+    if (lostBattleServer && presence)
+      console.warn(`[rooms] 전투 서버 생존 신호 끊김으로 방 정리: 방 ${room.roomId} #${room.roomNo}, 단계 ${presence.phase}, 마지막 신호 ${(now - presence.lastSeenAt) / 1000}초 전`);
+    deleteRoom(room);
+    // 만료된 전투를 서버 재시작 시 되살리지 않도록 저장 사본도 제거합니다.
+    void removeStartedRoom(room.roomId).catch((err: unknown) =>
+      console.warn('[rooms] 만료 전투 저장 사본 삭제 실패, TTL 정리 대기', room.roomId, err));
   }
-  for (const [id, inv] of invites) if (now > inv.expiresAt) invites.delete(id);
+  for (const [id, inv] of invites) {
+    if (now > inv.expiresAt) invites.delete(id);
+    else consider(inv.expiresAt + 1);
+  }
+  nextExpiryAt = next;
+  scheduleExpiry();
 }
 
 /** 들어갈 수 있는 방 (대기 중 + 정원 미달), 방 번호 순 */
@@ -253,6 +316,7 @@ export function leaveRoom(playerId: string): void {
 export function sendInvite(fromId: string, toId: string): Invite {
   if (!toId || fromId === toId) throw new MatchError(400, 'invalid target_id');
   const invite: Invite = { inviteId: randomUUID(), fromId, toId, expiresAt: Date.now() + INVITE_TTL_MS };
+  noteExpiry(invite.expiresAt + 1);
   invites.set(invite.inviteId, invite);
   return invite;
 }
@@ -289,14 +353,15 @@ export function getStartedRoom(roomId: string): Room {
 /** 전투 서버 전용 상태 보고. 클라이언트 요청으로 전투 생존 시간을 갱신할 수 없습니다. */
 export function reportBattlePresence(roomId: string, phase: 'prepared' | 'running', now = Date.now()): boolean {
   if (!roomId.trim()) throw new MatchError(400, 'room_id is required');
-  // 늦은 보고로 이미 만료된 전투를 되살리지 않습니다.
-  expirePresence(now);
+  // 늦은 보고로 이미 만료된 전투를 되살리지 않습니다 (만료 시각이 지났으면 먼저 정리).
+  expireDue(now);
   const room = rooms.get(roomId);
   if (!room) throw new MatchError(404, 'battle not found');
   if (room.state !== 'started') throw new MatchError(409, 'battle is not prepared');
   const nextPhase = room.battlePresence?.phase === 'running' ? 'running' : phase;
   const changed = room.battlePresence?.phase !== nextPhase;
   room.battlePresence = { phase: nextPhase, lastSeenAt: now };
+  noteExpiry(now + (nextPhase === 'running' ? BATTLE_PRESENCE_RUNNING_TIMEOUT_MS : BATTLE_PRESENCE_PREPARED_TIMEOUT_MS));
   return changed;
 }
 
@@ -393,4 +458,5 @@ async function start(room: Room): Promise<void> {
     throw new MatchError(503, 'battle server unavailable', { cause: err });
   }
   room.state = 'started';
+  noteExpiry(room.startedAt + BATTLE_TIMEOUT_MS + 1);
 }

@@ -87,7 +87,7 @@ STARTED → (전투 서버) PREPARED/RUNNING 생존 신호 2초 간격 → resul
 
 ### P1/P2: 서버 메모리 순회와 캐시
 
-[`rooms.ts`](../src/matchmaking/rooms.ts)의 `touch()`는 로그인한 사용자의 방·초대 요청(`/rooms/*`, `/invites/*`)마다 `lastSeen`, 방, 초대를 모두 순회한다 (로그인·내부 API에서는 호출되지 않음). 만료 시각 우선순위 큐나 예약 정리로 분리한다. `listRooms()`의 배열 복사/filter/sort와 [`map.ts`](../src/matchmaking/map.ts)의 콘텐츠 전체 검색은 캐시된 정렬 목록과 `MapCatalog`로 줄인다.
+~~[`rooms.ts`](../src/matchmaking/rooms.ts)의 `touch()`가 요청마다 `lastSeen`, 방, 초대를 모두 순회한다.~~ → **2026-12-16 반영**: 가장 빠른 만료 시각 하나만 기억하고 그 시각에만 순회하도록 바꿨다(요청·전투 서버 보고는 비교 1번). 자세한 내용은 [`BATTLE_PRESENCE.md`](BATTLE_PRESENCE.md) 3.6. `listRooms()`의 배열 복사/filter/sort와 [`map.ts`](../src/matchmaking/map.ts)의 콘텐츠 전체 검색은 캐시된 정렬 목록과 `MapCatalog`로 줄인다.
 
 ## 5. 테스트 목록
 

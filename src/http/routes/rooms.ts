@@ -48,10 +48,7 @@ function player(req: FastifyRequest, roomHeartbeat = true): string {
 export async function roomRoutes(app: FastifyInstance): Promise<void> {
   requireAuth(app);
 
-  // 클라이언트 요청이 없어도 만료 정리를 실행합니다. 서버 종료 시 타이머도 해제합니다.
-  const expiryTimer = setInterval(() => rooms.expirePresence(), 250);
-  expiryTimer.unref();
-  app.addHook('onClose', async () => { clearInterval(expiryTimer); });
+  // 만료 정리는 matchmaking/rooms.ts 가 가장 빠른 만료 시각에 타이머를 걸어 한다 (요청이 없어도 동작)
 
   protoRoute(app, { method: 'get', path: '/rooms', response: RoomListSchema }, (_, req) => {
     player(req, false);

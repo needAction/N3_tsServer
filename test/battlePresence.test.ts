@@ -184,7 +184,7 @@ test('저장소 삭제 실패는 처리되지 않은 예외 없이 기록하고 
 });
 
 test('전투 서버 요청이 완전히 끊겨도 서버 타이머가 전투방을 자동 정리한다', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const app = buildServer({ docs: false });
   app.log.level = 'silent';
   try {
