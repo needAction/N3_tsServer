@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { ErrorCode, ErrorResponseSchema } from '../src/generated/n3/v1/common_pb.js';
+import { BattleSetupRequestSchema } from '../src/generated/n3/v1/internal_pb.js';
 import { BattlePresenceSchema, BattlePresencePhase } from '../src/generated/n3/v1/internal_pb.js';
 import * as rooms from '../src/matchmaking/rooms.js';
 
@@ -30,6 +32,28 @@ function report(phase: BattlePresencePhase, roomId = 'battle', key = 'presence-t
     payload: Buffer.from(toBinary(BattlePresenceSchema, create(BattlePresenceSchema, { roomId, phase }))),
   });
 }
+
+test('없는 전투방과 없는 내부 경로의 오류 코드를 구분한다', async () => {
+  const presence = await report(BattlePresencePhase.RUNNING, 'missing');
+  const setup = await internal.inject({
+    method: 'POST', url: '/internal/battles/setup',
+    headers: { 'content-type': 'application/x-protobuf', 'x-internal-key': 'presence-test-key' },
+    payload: Buffer.from(toBinary(BattleSetupRequestSchema, create(BattleSetupRequestSchema, { roomId: 'missing' }))),
+  });
+  for (const response of [presence, setup]) {
+    assert.equal(response.statusCode, 404);
+    assert.equal(fromBinary(ErrorResponseSchema, response.rawPayload).code, ErrorCode.BATTLE_NOT_FOUND);
+  }
+  const missing = await internal.inject({ method: 'POST', url: '/internal/battles/unknown' });
+  assert.equal(missing.statusCode, 404);
+  assert.equal(fromBinary(ErrorResponseSchema, missing.rawPayload).code, ErrorCode.NOT_FOUND);
+  const publicApp = buildServer({ docs: false });
+  publicApp.log.level = 'silent';
+  try {
+    const response = await publicApp.inject({ method: 'GET', url: '/unknown' });
+    assert.equal(fromBinary(ErrorResponseSchema, response.rawPayload).code, ErrorCode.NOT_FOUND);
+  } finally { await publicApp.close(); }
+});
 
 test('인증된 Internal 보고로 준비와 실제 진행 상태를 구분한다', async () => {
   battle();

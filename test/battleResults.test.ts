@@ -120,7 +120,7 @@ describe('POST /internal/battles/result', () => {
   test('시작된 방도 저장된 결과도 없으면 404', async () => {
     const res = await report(randomUUID(), []);
     assert.equal(res.statusCode, 404);
-    assert.equal(fromBinary(ErrorResponseSchema, res.rawPayload).code, ErrorCode.NOT_FOUND);
+    assert.equal(fromBinary(ErrorResponseSchema, res.rawPayload).code, ErrorCode.BATTLE_NOT_FOUND);
   });
 
   test('x-internal-key 가 틀리면 401, 저장하지 않는다', async () => {

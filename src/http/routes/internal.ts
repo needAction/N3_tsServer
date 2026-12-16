@@ -16,6 +16,12 @@ function isValidKey(key: unknown): boolean {
 
 /** 전투 동기화 서버 전용 API. x-internal-key 헤더가 INTERNAL_API_KEY 와 같아야 한다. */
 export async function internalRoutes(app: FastifyInstance): Promise<void> {
+  // 방 없음과 내부 API 경로 없음을 구분합니다. 공개 API의 404 계약은 유지합니다.
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof MatchError && err.statusCode === 404 && err.message === 'battle not found')
+      return sendProto(reply, ErrorResponseSchema, { code: ErrorCode.BATTLE_NOT_FOUND, message: err.message }, 404);
+    throw err;
+  });
   app.addHook('onRequest', async (req, reply) => {
     if (!isValidKey(req.headers['x-internal-key'])) {
       // 내부 포트에 키 없이 들어온 요청. 키 값은 남기지 않는다

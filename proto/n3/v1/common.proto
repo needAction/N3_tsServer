@@ -13,6 +13,8 @@ enum ErrorCode {
   ERROR_CODE_INTERNAL = 4;
   ERROR_CODE_TOO_MANY_REQUESTS = 5; // HTTP 429. 잠시 뒤 다시 시도
   ERROR_CODE_BATTLE_SERVER_UNAVAILABLE = 6; // HTTP 503. 전투 서버에 전투 정보를 넘기지 못함 (방은 대기 상태로 돌아감). 잠시 뒤 다시 시작
+  // 내부 API: 그 room_id의 시작된 방이 메인 서버에 없음 (이미 정리됨). 라우트 없음(NOT_FOUND)과 구분
+  ERROR_CODE_BATTLE_NOT_FOUND = 7;
 }
 
 // 요청 실패 시 응답 본문
