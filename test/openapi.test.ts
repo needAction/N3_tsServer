@@ -99,6 +99,8 @@ describe('Swagger UI / OpenAPI', () => {
 
   test('전투 상태 보고 스키마와 오류·생존 정책이 문서에 포함된다', () => {
     const op = doc.paths['/internal/battles/presence'].post;
+    assert.ok(op.requestBody);
+    assert.ok(op.description);
     const body = op.requestBody.content['application/x-protobuf'].schema;
     assert.equal(body.$ref, '#/components/schemas/n3.v1.BattlePresence');
     for (const status of ['204', '400', '401', '404', '409']) assert.ok(op.responses[status]);
