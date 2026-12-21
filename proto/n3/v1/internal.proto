@@ -2,6 +2,9 @@ syntax = "proto3";
 
 package n3.v1;
 
+import "n3/v1/monster.proto";
+import "n3/v1/player.proto";
+
 option csharp_namespace = "N3.Protocol.V1";
 
 // 내부 API (메인 서버 <-> 전투 동기화 서버) 전용 메시지. 두 방향 모두 헤더 x-internal-key 에 INTERNAL_API_KEY 값을 넣는다.
@@ -35,6 +38,10 @@ message BattleSetup {
   bytes map_data = 7; // MapDefinition 직렬화 바이트. 받은 바이트 그대로 해시를 확인한 뒤 읽는다
   bytes map_sha256 = 8; // sha256(map_data), 32바이트
   int64 started_at_ms = 9; // 방이 시작된 시각 (Unix ms)
+  // 플레이어·몬스터 정의. 맵과 별도의 메시지로 보낸다 (map_sha256 은 map_data 만 확인한다).
+  // 메인 서버에 해당 콘텐츠가 없거나, 이 필드가 생기기 전에 시작된 방이면 없음
+  PlayerDef player_info = 10;
+  MonsterDef monster_info = 11;
 }
 
 // POST /battles/setup (전투 서버) 응답: 확인을 마치고 방을 준비했다는 답.

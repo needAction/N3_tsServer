@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "player-v0.5",
+  "health": {
+    "maxHp": 100,
+    "initialHp": 100,
+    "defense": 0,
+    "incomingDamageMultiplier": 1,
+    "hitInvulnerabilitySeconds": 0.4,
+    "hitStunSeconds": 0.1
+  },
+  "movement": {
+    "baseSpeedUnitsPerSecond": 6,
+    "reloadMovementMultiplier": 0.7,
+    "attackingMovementMultiplier": 1
+  },
+  "stamina": {
+    "maximum": 100,
+    "regenPerRealSecond": 25,
+    "regenDelaySeconds": 0.6
+  },
+  "dash": {
+    "cost": 35,
+    "distanceUnits": 3,
+    "durationSeconds": 0.2,
+    "invulnerabilitySeconds": 0.15,
+    "cooldownAfterEndSeconds": 0.35,
+    "passesEnemies": true,
+    "passesWalls": false
+  },
+  "weaponSwitchSeconds": 0.15,
+  "unlimitedReserveAmmo": true,
+  "weapons": [
+    {
+      "id": "rifle",
+      "slot": 1,
+      "trigger": "automatic",
+      "damagePerBullet": 10,
+      "attackIntervalSeconds": 0.125,
+      "magazineSize": 30,
+      "reloadSeconds": 1.2,
+      "rangeUnits": 18,
+      "projectileSpeedUnitsPerSecond": 24
+    },
+    {
+      "id": "shotgun",
+      "slot": 2,
+      "trigger": "singlePress",
+      "damagePerPellet": 8,
+      "pelletsPerShot": 8,
+      "spreadFullAngleDegrees": 24,
+      "attackIntervalSeconds": 0.75,
+      "magazineSize": 6,
+      "reloadSeconds": 1.8,
+      "rangeUnits": 9,
+      "projectileSpeedUnitsPerSecond": 20,
+      "linearFalloffStartUnits": 3,
+      "damageMultiplierAtMaxRange": 0.5
+    },
+    {
+      "id": "blade",
+      "slot": 3,
+      "trigger": "singlePress",
+      "damagePerSwing": 35,
+      "attackIntervalSeconds": 0.5,
+      "radiusUnits": 2.2,
+      "arcDegrees": 110,
+      "damageStartSeconds": 0.08,
+      "damageEndSeconds": 0.18,
+      "maxHitsPerTargetPerSwing": 1,
+      "guardStartSeconds": 0,
+      "guardEndSeconds": 0.18,
+      "guardArcDegrees": 120,
+      "guardRadiusUnits": 2.4
+    }
+  ],
+  "fleshPickup": {
+    "trigger": "normalEnemyKilledByDirectBladeDamage",
+    "itemsPerKill": 1,
+    "hpPerItem": 2,
+    "killerOnly": true,
+    "riseSeconds": 0.15,
+    "travelSeconds": 0.4,
+    "discardIfOwnerDowned": true
+  },
+  "revive": {
+    "interactionRadiusUnits": 1.5,
+    "holdSeconds": 2,
+    "restoredHp": 20,
+    "invulnerabilitySeconds": 2,
+    "minimumDashChargesWorthOfStamina": 1
+  },
+  "rage": {
+    "maxGauge": 100,
+    "stageLowerBounds": [
+      0,
+      25,
+      50,
+      75
+    ],
+    "damageBonusFractions": [
+      0,
+      0.1,
+      0.2,
+      0.35
+    ],
+    "attackSpeedBonusFractions": [
+      0,
+      0.05,
+      0.1,
+      0.15
+    ]
+  },
+  "teamDistance": {
+    "initialThresholdsUnits": [
+      4,
+      8
+    ],
+    "outwardThresholdsUnits": [
+      4.5,
+      8.5
+    ],
+    "inwardThresholdsUnits": [
+      3.5,
+      7.5
+    ],
+    "transitionHoldSeconds": 0.2,
+    "tiers": [
+      {
+        "id": "near",
+        "rageChangePerSecond": -10,
+        "rageBonusApplicationFraction": 0,
+        "ultimatePointsPerNormalKill": 4,
+        "ultimatePointsPerOnePercentBossHp": 2
+      },
+      {
+        "id": "mid",
+        "rageChangePerSecond": 4,
+        "rageBonusApplicationFraction": 0.5,
+        "ultimatePointsPerNormalKill": 2,
+        "ultimatePointsPerOnePercentBossHp": 1
+      },
+      {
+        "id": "far",
+        "rageChangePerSecond": 8,
+        "rageBonusApplicationFraction": 1,
+        "ultimatePointsPerNormalKill": 1,
+        "ultimatePointsPerOnePercentBossHp": 0.5
+      }
+    ]
+  },
+  "ultimate": {
+    "maxPoints": 100,
+    "cost": 100,
+    "durationRealSeconds": 4,
+    "monsterTimeScale": 0.35,
+    "soloSurvivorPointsPerNormalKill": 1,
+    "soloSurvivorPointsPerOnePercentBossHp": 0.5
+  }
+}

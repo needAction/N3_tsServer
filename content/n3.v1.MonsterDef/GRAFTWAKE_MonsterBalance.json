@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "monster-v0.24",
+  "common": {
+    "contactDamage": 0,
+    "targetCompareIntervalSeconds": 0.25,
+    "targetSwitchAdvantageUnits": 1,
+    "lockTargetThroughRecovery": true,
+    "hitStunSeconds": 0,
+    "knockbackOnHit": false,
+    "preferredSeparationUnits": 0.8,
+    "spawnWarningSeconds": 0.8,
+    "invulnerableDuringEmergence": true,
+    "postEmergenceAttackDelaySeconds": 0.5
+  },
+  "monsters": [
+    {
+      "id": "melee",
+      "maxHp": 30,
+      "moveSpeedUnitsPerSecond": 3.5,
+      "attackStartRangeUnits": 1.4,
+      "attack": {
+        "kind": "sector",
+        "damagePerHit": 10,
+        "trackingSeconds": 0.25,
+        "directionLockedSeconds": 0.2,
+        "radiusUnits": 1.6,
+        "arcDegrees": 100,
+        "activeSeconds": 0.15,
+        "maxHitsPerPlayer": 1,
+        "recoverySeconds": 0.8,
+        "minWindupStartToStartSeconds": 1.4
+      }
+    },
+    {
+      "id": "ranged",
+      "maxHp": 20,
+      "moveSpeedUnitsPerSecond": 2.5,
+      "attackStartRangeUnits": 12,
+      "requiresLineOfSight": true,
+      "retreatWhenClose": false,
+      "attack": {
+        "kind": "projectileFan",
+        "damagePerProjectile": 10,
+        "initialDelayMinSeconds": 0,
+        "initialDelayMaxSeconds": 0.8,
+        "windupSeconds": 0.6,
+        "finalDirectionLockedSeconds": 0.2,
+        "projectileAnglesDegrees": [
+          -15,
+          0,
+          15
+        ],
+        "speedUnitsPerSecond": 7,
+        "radiusUnits": 0.15,
+        "rangeUnits": 18,
+        "homing": false,
+        "blockedByCover": true,
+        "blockableByBlade": true,
+        "recoverySeconds": 0.4,
+        "minFireToNextWindupSeconds": 2.4
+      }
+    },
+    {
+      "id": "laser",
+      "maxHp": 45,
+      "moveSpeedUnitsPerSecond": 2,
+      "attackStartRangeUnits": 16,
+      "requiresLineOfSight": true,
+      "retreatWhenClose": false,
+      "attack": {
+        "kind": "instantBeam",
+        "damagePerHit": 15,
+        "trackingSeconds": 0.9,
+        "directionLockedSeconds": 0.5,
+        "rangeUnits": 18,
+        "fullWidthUnits": 0.5,
+        "afterimageSeconds": 0.15,
+        "afterimageDealsDamage": false,
+        "blockedByCover": true,
+        "blockableByBlade": false,
+        "recoverySeconds": 1,
+        "minFireToFireSeconds": 4.5
+      }
+    }
+  ]
+}

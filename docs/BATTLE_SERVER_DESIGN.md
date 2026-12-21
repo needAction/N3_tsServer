@@ -234,7 +234,7 @@ sequenceDiagram
     participant B as 전투 서버
     participant M as N3_Server
     Note over M: 방장 /rooms/start: 시드 생성, 맵 선택
-    M->>B: POST /battles/setup (7780)<br/>BattleSetup{room_id, player_ids, room_no, seed, map_data, map_sha256}
+    M->>B: POST /battles/setup (7780)<br/>BattleSetup{room_id, player_ids, room_no, seed, map_data, map_sha256, player_info, monster_info}
     B->>B: sha256·명단·시드·맵 확인 후 방 준비
     B-->>M: BattleSetupAck{room_id, map_sha256}
     M->>M: ack 가 보낸 값과 같으면 STARTED (아니면 재시도, 끝내 실패하면 503·WAITING)

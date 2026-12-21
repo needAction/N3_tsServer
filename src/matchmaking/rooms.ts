@@ -1,5 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { BattleSetup, BattleSetupPusher } from '../battle/setupPush.js';
+import { battleDefs } from '../content/battleDefs.js';
+import { content } from '../content/store.js';
+import type { MonsterDef } from '../generated/n3/v1/monster_pb.js';
+import type { PlayerDef } from '../generated/n3/v1/player_pb.js';
 import { generateMap, type BattleMap } from './map.js';
 
 // 메모리 기반 방 / 초대 관리 (서버 1대 기준).
@@ -23,6 +27,8 @@ export interface Room {
   state: 'waiting' | 'starting' | 'started';
   seed: number; // 시작 전에는 0
   map: BattleMap | undefined; // 시작 전에는 없음
+  playerInfo?: PlayerDef; // 시작할 때 정한 플레이어·몬스터 정의. 시작 전에는 없음
+  monsterInfo?: MonsterDef;
   startedAt: number;
   // 첫 Internal 생존 보고부터 감시를 시작합니다. 기존 전투 서버와 단계적으로 연동하기 위함입니다.
   battlePresence?: { phase: 'prepared' | 'running'; lastSeenAt: number };
@@ -82,6 +88,8 @@ export function toBattleSetup(room: Room): BattleSetup {
     mapData: room.map?.data ?? new Uint8Array(),
     mapSha256: room.map?.sha256 ?? new Uint8Array(),
     startedAtMs: BigInt(room.startedAt),
+    playerInfo: room.playerInfo,
+    monsterInfo: room.monsterInfo,
   };
 }
 
@@ -96,7 +104,7 @@ export async function removeStartedRoom(roomId: string): Promise<void> {
 }
 
 /** 서버 시작 시 저장소에서 읽은 시작된 방을 메모리에 되살린다. 이미 있는 방은 건드리지 않는다. */
-export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'roomNo' | 'hostId' | 'playerIds' | 'seed' | 'map' | 'startedAt'>): void {
+export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'roomNo' | 'hostId' | 'playerIds' | 'seed' | 'map' | 'playerInfo' | 'monsterInfo' | 'startedAt'>): void {
   if (rooms.has(saved.roomId)) return;
   const used = [...rooms.values()].some((r) => r.roomNo === saved.roomNo);
   const room: Room = {
@@ -447,6 +455,7 @@ async function start(room: Room): Promise<void> {
   room.state = 'starting';
   room.seed = randomInt(1, 2 ** 32);
   room.map = generateMap(room.seed);
+  Object.assign(room, battleDefs(content()));
   room.startedAt = Date.now();
   try {
     await pusher?.push(toBattleSetup(room));
@@ -454,6 +463,8 @@ async function start(room: Room): Promise<void> {
     room.state = 'waiting';
     room.seed = 0;
     room.map = undefined;
+    room.playerInfo = undefined;
+    room.monsterInfo = undefined;
     room.startedAt = 0;
     throw new MatchError(503, 'battle server unavailable', { cause: err });
   }

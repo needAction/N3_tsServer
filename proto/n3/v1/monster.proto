@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// 몬스터 정의(밸런스). 기획 원본은 content/n3.v1.MonsterDef/<이름>.json (이 메시지의 Protobuf JSON 형식, 파일은 하나만 두고 종류는 monsters 에 넣는다).
+// 전달 경로: 메인 서버(시작 시 콘텐츠 읽음) -> 전투 서버(BattleSetup.monster_info).
+// 필드 이름은 기획 JSON 키와 같다 (lowerCamelCase: max_hp -> maxHp). 없는 키·틀린 형식이 있으면 메인 서버가 시작되지 않는다.
+// optional: 몬스터·공격 종류에 따라 없을 수 있는 값. 0·false 와 "없음"을 구분한다 (C#: HasXxx).
+
+message MonsterDef {
+  uint32 schema_version = 1;
+  string source_revision = 2; // 예: monster-v0.24
+  MonsterCommon common = 3;
+  repeated MonsterStats monsters = 4;
+}
+
+// 모든 몬스터에 같이 적용되는 값
+message MonsterCommon {
+  float contact_damage = 1;
+  float target_compare_interval_seconds = 2;
+  float target_switch_advantage_units = 3;
+  bool lock_target_through_recovery = 4;
+  float hit_stun_seconds = 5;
+  bool knockback_on_hit = 6;
+  float preferred_separation_units = 7;
+  float spawn_warning_seconds = 8;
+  bool invulnerable_during_emergence = 9;
+  float post_emergence_attack_delay_seconds = 10;
+}
+
+message MonsterStats {
+  string id = 1; // 예: melee, ranged, laser
+  float max_hp = 2;
+  float move_speed_units_per_second = 3;
+  float attack_start_range_units = 4;
+  optional bool requires_line_of_sight = 5;
+  optional bool retreat_when_close = 6;
+  MonsterAttack attack = 7;
+}
+
+message MonsterAttack {
+  string kind = 1; // sector, projectileFan, instantBeam
+  float recovery_seconds = 2;
+
+  // 여러 종류가 같이 쓰는 값
+  optional float damage_per_hit = 3; // sector, instantBeam
+  optional float tracking_seconds = 4; // sector, instantBeam
+  optional float direction_locked_seconds = 5; // sector, instantBeam
+  optional float radius_units = 6; // sector: 부채꼴 반지름, projectileFan: 투사체 반지름
+  optional float range_units = 7; // projectileFan, instantBeam
+  optional bool blocked_by_cover = 8; // projectileFan, instantBeam
+  optional bool blockable_by_blade = 9; // projectileFan, instantBeam
+  // sector
+  optional float arc_degrees = 10;
+  optional float active_seconds = 11;
+  optional uint32 max_hits_per_player = 12;
+  optional float min_windup_start_to_start_seconds = 13;
+  // projectileFan
+  optional float damage_per_projectile = 14;
+  optional float initial_delay_min_seconds = 15;
+  optional float initial_delay_max_seconds = 16;
+  optional float windup_seconds = 17;
+  optional float final_direction_locked_seconds = 18;
+  repeated float projectile_angles_degrees = 19;
+  optional float speed_units_per_second = 20;
+  optional bool homing = 21;
+  optional float min_fire_to_next_windup_seconds = 22;
+  // instantBeam
+  optional float full_width_units = 23;
+  optional float afterimage_seconds = 24;
+  optional bool afterimage_deals_damage = 25;
+  optional float min_fire_to_fire_seconds = 26;
+}

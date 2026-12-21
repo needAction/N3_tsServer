@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package n3.v1;
+
+option csharp_namespace = "N3.Protocol.V1";
+
+// 플레이어 정의(밸런스). 기획 원본은 content/n3.v1.PlayerDef/<이름>.json (이 메시지의 Protobuf JSON 형식, 파일은 하나만 둔다).
+// 전달 경로: 메인 서버(시작 시 콘텐츠 읽음) -> 전투 서버(BattleSetup.player_info).
+// 필드 이름은 기획 JSON 키와 같다 (lowerCamelCase: max_hp -> maxHp). 없는 키·틀린 형식이 있으면 메인 서버가 시작되지 않는다.
+// optional: 무기 종류에 따라 없을 수 있는 값. 0 과 "없음"을 구분한다 (C#: HasXxx).
+
+message PlayerDef {
+  uint32 schema_version = 1;
+  string source_revision = 2; // 예: player-v0.5
+  PlayerHealth health = 3;
+  PlayerMovement movement = 4;
+  PlayerStamina stamina = 5;
+  PlayerDash dash = 6;
+  float weapon_switch_seconds = 7;
+  bool unlimited_reserve_ammo = 8;
+  repeated PlayerWeapon weapons = 9;
+  PlayerFleshPickup flesh_pickup = 10;
+  PlayerRevive revive = 11;
+  PlayerRage rage = 12;
+  PlayerTeamDistance team_distance = 13;
+  PlayerUltimate ultimate = 14;
+}
+
+message PlayerHealth {
+  float max_hp = 1;
+  float initial_hp = 2;
+  float defense = 3;
+  float incoming_damage_multiplier = 4;
+  float hit_invulnerability_seconds = 5;
+  float hit_stun_seconds = 6;
+}
+
+message PlayerMovement {
+  float base_speed_units_per_second = 1;
+  float reload_movement_multiplier = 2;
+  float attacking_movement_multiplier = 3;
+}
+
+message PlayerStamina {
+  float maximum = 1;
+  float regen_per_real_second = 2;
+  float regen_delay_seconds = 3;
+}
+
+message PlayerDash {
+  float cost = 1;
+  float distance_units = 2;
+  float duration_seconds = 3;
+  float invulnerability_seconds = 4;
+  float cooldown_after_end_seconds = 5;
+  bool passes_enemies = 6;
+  bool passes_walls = 7;
+}
+
+message PlayerWeapon {
+  string id = 1; // 예: rifle, shotgun, blade
+  uint32 slot = 2;
+  string trigger = 3; // automatic, singlePress
+  float attack_interval_seconds = 4;
+
+  // 총기 공통
+  optional uint32 magazine_size = 5;
+  optional float reload_seconds = 6;
+  optional float range_units = 7;
+  optional float projectile_speed_units_per_second = 8;
+  // rifle
+  optional float damage_per_bullet = 9;
+  // shotgun
+  optional float damage_per_pellet = 10;
+  optional uint32 pellets_per_shot = 11;
+  optional float spread_full_angle_degrees = 12;
+  optional float linear_falloff_start_units = 13;
+  optional float damage_multiplier_at_max_range = 14;
+  // blade
+  optional float damage_per_swing = 15;
+  optional float radius_units = 16;
+  optional float arc_degrees = 17;
+  optional float damage_start_seconds = 18;
+  optional float damage_end_seconds = 19;
+  optional uint32 max_hits_per_target_per_swing = 20;
+  optional float guard_start_seconds = 21;
+  optional float guard_end_seconds = 22;
+  optional float guard_arc_degrees = 23;
+  optional float guard_radius_units = 24;
+}
+
+message PlayerFleshPickup {
+  string trigger = 1;
+  uint32 items_per_kill = 2;
+  float hp_per_item = 3;
+  bool killer_only = 4;
+  float rise_seconds = 5;
+  float travel_seconds = 6;
+  bool discard_if_owner_downed = 7;
+}
+
+message PlayerRevive {
+  float interaction_radius_units = 1;
+  float hold_seconds = 2;
+  float restored_hp = 3;
+  float invulnerability_seconds = 4;
+  float minimum_dash_charges_worth_of_stamina = 5;
+}
+
+// 세 목록은 같은 순서의 단계별 값이다
+message PlayerRage {
+  float max_gauge = 1;
+  repeated float stage_lower_bounds = 2;
+  repeated float damage_bonus_fractions = 3;
+  repeated float attack_speed_bonus_fractions = 4;
+}
+
+message PlayerTeamDistance {
+  repeated float initial_thresholds_units = 1;
+  repeated float outward_thresholds_units = 2;
+  repeated float inward_thresholds_units = 3;
+  float transition_hold_seconds = 4;
+  repeated PlayerTeamDistanceTier tiers = 5; // 가까운 순서
+}
+
+message PlayerTeamDistanceTier {
+  string id = 1; // near, mid, far
+  float rage_change_per_second = 2; // 음수면 감소
+  float rage_bonus_application_fraction = 3;
+  float ultimate_points_per_normal_kill = 4;
+  float ultimate_points_per_one_percent_boss_hp = 5;
+}
+
+message PlayerUltimate {
+  float max_points = 1;
+  float cost = 2;
+  float duration_real_seconds = 3;
+  float monster_time_scale = 4;
+  float solo_survivor_points_per_normal_kill = 5;
+  float solo_survivor_points_per_one_percent_boss_hp = 6;
+}

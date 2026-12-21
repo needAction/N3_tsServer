@@ -169,3 +169,20 @@ describe('맵 콘텐츠 내용 검사', () => {
     assert.ok(problems.some((p) => p.includes('여러 파일') && p.includes('a.json') && p.includes('b.json')), problems.join('\n'));
   });
 });
+
+// 플레이어·몬스터 정의 내용 검사 (src/content/battleDefs.ts)
+describe('플레이어·몬스터 정의 내용 검사', () => {
+  test('파일이 여러 개이거나 id 가 비었거나 겹치면 오류', async () => {
+    const problems = await problemsOf(
+      await fixture({
+        'n3.v1.PlayerDef/a.json': JSON.stringify({ weapons: [{ id: 'rifle' }, { id: 'rifle' }] }),
+        'n3.v1.PlayerDef/b.json': JSON.stringify({ weapons: [{ id: 'rifle' }] }),
+        'n3.v1.MonsterDef/m.json': JSON.stringify({ monsters: [{ id: '' }] }),
+      }),
+    );
+    assert.equal(problems.length, 3, problems.join('\n'));
+    assert.ok(problems.some((p) => p.includes('n3.v1.PlayerDef/') && p.includes('하나만')));
+    assert.ok(problems.some((p) => p.includes('a.json') && p.includes('rifle')));
+    assert.ok(problems.some((p) => p.includes('m.json') && p.includes('빈 항목')));
+  });
+});

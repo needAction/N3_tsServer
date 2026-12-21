@@ -40,10 +40,18 @@ content/
 
 경고는 `npm run content:check`와 서버 시작 로그(`[content] 경고:`)에 나옵니다. 위치·영역은 proto 타입이 정해지면 형식 검사를 더합니다 (`docs/BATTLE_STRUCTURE_REVIEW.md` 3.1).
 
+### 플레이어(`n3.v1.PlayerDef`)·몬스터(`n3.v1.MonsterDef`) 내용 검사
+
+모든 방이 같은 정의를 쓰므로 폴더마다 파일을 **하나만** 둡니다 (`src/content/battleDefs.ts`).
+
+- **오류**: 파일이 두 개 이상, `weapons`·`monsters`가 비어 있음, `id`가 비었거나 겹침
+- 정의 파일이 없으면 서버는 시작되지만 전투 서버에 그 정의가 가지 않습니다 (`npm test`에서 잡힙니다).
+- 새 키를 넣으려면 `proto/n3/v1/player.proto`·`monster.proto`에 먼저 필드를 추가하고 `npm run proto`를 실행합니다.
+
 ## 반영
 
 - 서버 실행 중에는 다시 읽지 않습니다. 고친 뒤 메인 서버를 다시 시작(배포)하면 반영됩니다.
-- 이미 시작된 방은 시작할 때 만든 맵을 그대로 씁니다 (`started_rooms`에 저장됨).
+- 이미 시작된 방은 시작할 때 정한 맵·플레이어·몬스터 정의를 그대로 씁니다 (`started_rooms`에 저장됨).
 - 콘텐츠만 바꿨다면 Unity 빌드(클라이언트, 전투 서버)는 다시 할 필요가 없습니다. 씬·프리팹·앵커 같은 Unity 리소스가 바뀌면 Unity 빌드도 필요합니다.
 
 ## 현재 상태
@@ -51,6 +59,8 @@ content/
 | 폴더 | 내용 |
 | --- | --- |
 | `n3.v1.MapDefinition/` | 맵(스테이지) 데이터. 구조는 `proto/n3/v1/map.proto`. 방이 시작되면 시드로 하나를 골라 내부 API로 전투 서버에 보냄 |
+| `n3.v1.PlayerDef/` | 플레이어 정의(체력·이동·무기 등). 구조는 `proto/n3/v1/player.proto`. `BattleSetup.player_info`로 보냄 |
+| `n3.v1.MonsterDef/` | 몬스터 정의(공통 값·종류별 능력치·공격). 구조는 `proto/n3/v1/monster.proto`. `BattleSetup.monster_info`로 보냄 |
 
 - `GRAFTWAKE_Map_Test.json`은 내부 API 전달 확인용 **테스트 데이터**입니다. 기획 확정 데이터가 오면 교체합니다.
 - 전달 확인 테스트: `test/mapContent.test.ts` (방 시작 → `/internal/battles/setup` 응답의 맵이 원본과 같은지)

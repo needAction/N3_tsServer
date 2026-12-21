@@ -3,6 +3,7 @@ import { basename, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRegistry, fromJson, type DescFile, type DescMessage, type MessageShape, type Registry } from '@bufbuild/protobuf';
 import { MapDefinitionSchema, type MapDefinition } from '../generated/n3/v1/map_pb.js';
+import { checkBattleDefs } from './battleDefs.js';
 import { checkMaps } from './mapCheck.js';
 
 // 기획 콘텐츠(JSON)를 서버 시작 시 한 번 읽어 메모리에 둔다. 매칭 성공 시 이 원본을 가공해 MapInfo 를 만든다.
@@ -109,7 +110,8 @@ export async function loadContent(dir: string, registry?: Registry): Promise<Con
   // 형식 다음에 내용 검사 (맵: src/content/mapCheck.ts)
   const maps = [...(byType.get(MapDefinitionSchema.typeName)?.values() ?? [])].map((e) => ({ file: e.file, message: e.message as MapDefinition }));
   const checked = checkMaps(maps);
-  problems.push(...checked.problems);
+  // 플레이어·몬스터 정의: src/content/battleDefs.ts
+  problems.push(...checked.problems, ...checkBattleDefs(new ContentSet(byType)));
 
   if (problems.length > 0) throw new ContentError(problems);
   return new ContentSet(byType, checked.warnings);

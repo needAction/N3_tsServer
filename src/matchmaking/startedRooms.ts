@@ -1,5 +1,8 @@
+import { fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Binary, type Collection } from 'mongodb';
 import { getDb } from '../db/mongo.js';
+import { MonsterDefSchema } from '../generated/n3/v1/monster_pb.js';
+import { PlayerDefSchema } from '../generated/n3/v1/player_pb.js';
 import { battleMap } from './map.js';
 import { BATTLE_TIMEOUT_MS, restoreStartedRoom, type Room, type StartedRoomStore } from './rooms.js';
 
@@ -16,6 +19,8 @@ export interface StartedRoomDoc {
   seed: number; // 전투 서버에 보낸 시드. 결과 저장(battle_results) 때 함께 남긴다
   mapId: string;
   mapData: Binary; // n3.v1.MapDefinition 바이트
+  playerInfo?: Binary; // n3.v1.PlayerDef 바이트. 콘텐츠가 없거나 이 필드가 생기기 전에 저장된 방이면 없음
+  monsterInfo?: Binary; // n3.v1.MonsterDef 바이트. 위와 같음
   startedAt: Date;
   expiresAt: Date;
 }
@@ -35,6 +40,8 @@ export function mongoStartedRoomStore(rooms: () => Collection<StartedRoomDoc> = 
         seed: room.seed,
         mapId: room.map?.mapId ?? '',
         mapData: new Binary(room.map?.data ?? new Uint8Array()),
+        ...(room.playerInfo && { playerInfo: new Binary(toBinary(PlayerDefSchema, room.playerInfo)) }),
+        ...(room.monsterInfo && { monsterInfo: new Binary(toBinary(MonsterDefSchema, room.monsterInfo)) }),
         startedAt: new Date(room.startedAt),
         expiresAt: new Date(room.startedAt + BATTLE_TIMEOUT_MS),
       };
@@ -66,6 +73,8 @@ export async function restoreStartedRooms(
       playerIds: doc.playerIds,
       seed: doc.seed,
       map: battleMap(doc.mapData ? new Uint8Array(doc.mapData.buffer) : new Uint8Array(), doc.mapId ?? ''),
+      playerInfo: doc.playerInfo && fromBinary(PlayerDefSchema, new Uint8Array(doc.playerInfo.buffer)),
+      monsterInfo: doc.monsterInfo && fromBinary(MonsterDefSchema, new Uint8Array(doc.monsterInfo.buffer)),
       startedAt: doc.startedAt.getTime(),
     });
   }

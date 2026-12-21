@@ -435,7 +435,7 @@
           "rooms"
         ],
         "summary": "방장 전용 게임 시작",
-        "description": "서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 시드를 만들고 맵을 고른다. 그 다음 전투 서버로 전투 정보(`n3.v1.BattleSetup`: 참가자, 방 번호, 시드, 맵 바이트와 sha256)를 밀어 넣고, 전투 서버가 같은 해시로 확인(ack)하면 STARTED 로 바꾼다 (보통 수십 ms, 재시도 포함 최대 약 6초). 이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다. 보내는 중에 온 요청은 같은 결과를 기다린다. 응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 전투 서버에 접속해 맵을 받는다.",
+        "description": "서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 시드를 만들고 맵을 고른다. 그 다음 전투 서버로 전투 정보(`n3.v1.BattleSetup`: 참가자, 방 번호, 시드, 맵 바이트와 sha256, 플레이어·몬스터 정의)를 밀어 넣고, 전투 서버가 같은 해시로 확인(ack)하면 STARTED 로 바꾼다 (보통 수십 ms, 재시도 포함 최대 약 6초). 이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다. 보내는 중에 온 요청은 같은 결과를 기다린다. 응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 전투 서버에 접속해 맵을 받는다.",
         "security": [
           {
             "accessToken": []
@@ -811,7 +811,7 @@
           "internal"
         ],
         "summary": "[전투 서버] 전투 정보 다시 받기 (예비 경로)",
-        "description": "보통은 방이 시작될 때 메인 서버가 전투 서버 `POST /battles/setup` 으로 같은 `BattleSetup` 을 밀어 넣는다. 이 API 는 전투 서버가 모르는 방으로 입장 요청이 왔을 때(전투 서버 재시작, `BATTLE_SERVER_URL` 을 비운 개발 환경) 쓴다. 받은 쪽은 sha256(map_data) == map_sha256 을 확인한다.\n\n**요청 예시** `n3.v1.BattleSetupRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `0a 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleSetupRequest n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3001/internal/battles/setup \\\n  | npx protoc -I proto --decode=n3.v1.BattleSetup n3/v1/internal.proto\n```",
+        "description": "보통은 방이 시작될 때 메인 서버가 전투 서버 `POST /battles/setup` 으로 같은 `BattleSetup` 을 밀어 넣는다. 이 API 는 전투 서버가 모르는 방으로 입장 요청이 왔을 때(전투 서버 재시작, `BATTLE_SERVER_URL` 을 비운 개발 환경) 쓴다. 받은 쪽은 sha256(map_data) == map_sha256 을 확인한다. 플레이어·몬스터 정의는 맵과 별도로 player_info·monster_info 에 들어 있다.\n\n**전투 정보 구성**\n\n| 필드 | 내용 | 원본 |\n| --- | --- | --- |\n| `map_data`, `map_sha256` | 맵 (`n3.v1.MapDefinition` 바이트와 해시) | `content/n3.v1.MapDefinition/` 중 시드로 고른 하나 |\n| `player_info` | 플레이어 정의 (`n3.v1.PlayerDef`) | `content/n3.v1.PlayerDef/` |\n| `monster_info` | 몬스터 정의 (`n3.v1.MonsterDef`) | `content/n3.v1.MonsterDef/` |\n\n- `map_sha256` 은 `map_data` 만 확인한다. `player_info`·`monster_info` 는 콘텐츠가 없거나 이 필드가 생기기 전에 시작된 방이면 없다.\n- 무기·공격 종류마다 다른 값은 optional 이다. 그 종류에 없는 값은 오지 않는다 (0 과 구분).\n\n**응답 예시** (`protoc --decode` 출력 일부, 값은 예시)\n\n```text\nroom_id: \"ROOM_ID\"\nplayer_ids: \"alice\"\nplayer_ids: \"bob\"\nplayer_info {\n  source_revision: \"player-v0.5\"\n  health { max_hp: 100 initial_hp: 100 }\n  weapons { id: \"rifle\" slot: 1 trigger: \"automatic\" damage_per_bullet: 10 }\n}\nmonster_info {\n  source_revision: \"monster-v0.24\"\n  common { spawn_warning_seconds: 0.8 }\n  monsters { id: \"melee\" max_hp: 30 attack { kind: \"sector\" damage_per_hit: 10 } }\n}\n```\n\n**요청 예시** `n3.v1.BattleSetupRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `0a 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleSetupRequest n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3001/internal/battles/setup \\\n  | npx protoc -I proto --decode=n3.v1.BattleSetup n3/v1/internal.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.BattleSetupRequest` 바이너리",
@@ -1390,9 +1390,763 @@
             "type": "integer",
             "format": "int64",
             "description": "field 9"
+          },
+          "player_info": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerDef"
+              }
+            ],
+            "description": "field 10. 플레이어 정의. 콘텐츠가 없으면 없음"
+          },
+          "monster_info": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterDef"
+              }
+            ],
+            "description": "field 11. 몬스터 정의. 콘텐츠가 없으면 없음"
           }
         },
         "x-protobuf-message": "n3.v1.BattleSetup"
+      },
+      "n3.v1.PlayerDef": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerDef` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 1"
+          },
+          "source_revision": {
+            "type": "string",
+            "description": "field 2. 기획 버전. 예: player-v0.5"
+          },
+          "health": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerHealth"
+              }
+            ],
+            "description": "field 3"
+          },
+          "movement": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerMovement"
+              }
+            ],
+            "description": "field 4"
+          },
+          "stamina": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerStamina"
+              }
+            ],
+            "description": "field 5"
+          },
+          "dash": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerDash"
+              }
+            ],
+            "description": "field 6"
+          },
+          "weapon_switch_seconds": {
+            "type": "number",
+            "description": "field 7"
+          },
+          "unlimited_reserve_ammo": {
+            "type": "boolean",
+            "description": "field 8"
+          },
+          "weapons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.PlayerWeapon"
+            },
+            "description": "field 9. 무기 목록. id 로 구분"
+          },
+          "flesh_pickup": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerFleshPickup"
+              }
+            ],
+            "description": "field 10"
+          },
+          "revive": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerRevive"
+              }
+            ],
+            "description": "field 11"
+          },
+          "rage": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerRage"
+              }
+            ],
+            "description": "field 12"
+          },
+          "team_distance": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerTeamDistance"
+              }
+            ],
+            "description": "field 13"
+          },
+          "ultimate": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.PlayerUltimate"
+              }
+            ],
+            "description": "field 14"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerDef"
+      },
+      "n3.v1.PlayerHealth": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerHealth` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "max_hp": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "initial_hp": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "defense": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "incoming_damage_multiplier": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "hit_invulnerability_seconds": {
+            "type": "number",
+            "description": "field 5"
+          },
+          "hit_stun_seconds": {
+            "type": "number",
+            "description": "field 6"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerHealth"
+      },
+      "n3.v1.PlayerMovement": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerMovement` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "base_speed_units_per_second": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "reload_movement_multiplier": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "attacking_movement_multiplier": {
+            "type": "number",
+            "description": "field 3"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerMovement"
+      },
+      "n3.v1.PlayerStamina": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerStamina` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "maximum": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "regen_per_real_second": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "regen_delay_seconds": {
+            "type": "number",
+            "description": "field 3"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerStamina"
+      },
+      "n3.v1.PlayerDash": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerDash` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "cost": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "distance_units": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "invulnerability_seconds": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "cooldown_after_end_seconds": {
+            "type": "number",
+            "description": "field 5"
+          },
+          "passes_enemies": {
+            "type": "boolean",
+            "description": "field 6"
+          },
+          "passes_walls": {
+            "type": "boolean",
+            "description": "field 7"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerDash"
+      },
+      "n3.v1.PlayerWeapon": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerWeapon` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "field 1. rifle, shotgun, blade"
+          },
+          "slot": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 2"
+          },
+          "trigger": {
+            "type": "string",
+            "description": "field 3. automatic, singlePress"
+          },
+          "attack_interval_seconds": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "magazine_size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 5. optional (없을 수 있음)"
+          },
+          "reload_seconds": {
+            "type": "number",
+            "description": "field 6. optional (없을 수 있음)"
+          },
+          "range_units": {
+            "type": "number",
+            "description": "field 7. optional (없을 수 있음)"
+          },
+          "projectile_speed_units_per_second": {
+            "type": "number",
+            "description": "field 8. optional (없을 수 있음)"
+          },
+          "damage_per_bullet": {
+            "type": "number",
+            "description": "field 9. optional (없을 수 있음)"
+          },
+          "damage_per_pellet": {
+            "type": "number",
+            "description": "field 10. optional (없을 수 있음)"
+          },
+          "pellets_per_shot": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 11. optional (없을 수 있음)"
+          },
+          "spread_full_angle_degrees": {
+            "type": "number",
+            "description": "field 12. optional (없을 수 있음)"
+          },
+          "linear_falloff_start_units": {
+            "type": "number",
+            "description": "field 13. optional (없을 수 있음)"
+          },
+          "damage_multiplier_at_max_range": {
+            "type": "number",
+            "description": "field 14. optional (없을 수 있음)"
+          },
+          "damage_per_swing": {
+            "type": "number",
+            "description": "field 15. optional (없을 수 있음)"
+          },
+          "radius_units": {
+            "type": "number",
+            "description": "field 16. optional (없을 수 있음)"
+          },
+          "arc_degrees": {
+            "type": "number",
+            "description": "field 17. optional (없을 수 있음)"
+          },
+          "damage_start_seconds": {
+            "type": "number",
+            "description": "field 18. optional (없을 수 있음)"
+          },
+          "damage_end_seconds": {
+            "type": "number",
+            "description": "field 19. optional (없을 수 있음)"
+          },
+          "max_hits_per_target_per_swing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 20. optional (없을 수 있음)"
+          },
+          "guard_start_seconds": {
+            "type": "number",
+            "description": "field 21. optional (없을 수 있음)"
+          },
+          "guard_end_seconds": {
+            "type": "number",
+            "description": "field 22. optional (없을 수 있음)"
+          },
+          "guard_arc_degrees": {
+            "type": "number",
+            "description": "field 23. optional (없을 수 있음)"
+          },
+          "guard_radius_units": {
+            "type": "number",
+            "description": "field 24. optional (없을 수 있음)"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerWeapon"
+      },
+      "n3.v1.PlayerFleshPickup": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerFleshPickup` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "trigger": {
+            "type": "string",
+            "description": "field 1"
+          },
+          "items_per_kill": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 2"
+          },
+          "hp_per_item": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "killer_only": {
+            "type": "boolean",
+            "description": "field 4"
+          },
+          "rise_seconds": {
+            "type": "number",
+            "description": "field 5"
+          },
+          "travel_seconds": {
+            "type": "number",
+            "description": "field 6"
+          },
+          "discard_if_owner_downed": {
+            "type": "boolean",
+            "description": "field 7"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerFleshPickup"
+      },
+      "n3.v1.PlayerRevive": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerRevive` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "interaction_radius_units": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "hold_seconds": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "restored_hp": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "invulnerability_seconds": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "minimum_dash_charges_worth_of_stamina": {
+            "type": "number",
+            "description": "field 5"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerRevive"
+      },
+      "n3.v1.PlayerRage": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerRage` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "max_gauge": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "stage_lower_bounds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 2"
+          },
+          "damage_bonus_fractions": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 3"
+          },
+          "attack_speed_bonus_fractions": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 4"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerRage"
+      },
+      "n3.v1.PlayerTeamDistance": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerTeamDistance` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "initial_thresholds_units": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 1"
+          },
+          "outward_thresholds_units": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 2"
+          },
+          "inward_thresholds_units": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 3"
+          },
+          "transition_hold_seconds": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "tiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.PlayerTeamDistanceTier"
+            },
+            "description": "field 5"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerTeamDistance"
+      },
+      "n3.v1.PlayerTeamDistanceTier": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerTeamDistanceTier` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "field 1. near, mid, far"
+          },
+          "rage_change_per_second": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "rage_bonus_application_fraction": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "ultimate_points_per_normal_kill": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "ultimate_points_per_one_percent_boss_hp": {
+            "type": "number",
+            "description": "field 5"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerTeamDistanceTier"
+      },
+      "n3.v1.PlayerUltimate": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.PlayerUltimate` (proto/n3/v1/player.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "max_points": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "cost": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "duration_real_seconds": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "monster_time_scale": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "solo_survivor_points_per_normal_kill": {
+            "type": "number",
+            "description": "field 5"
+          },
+          "solo_survivor_points_per_one_percent_boss_hp": {
+            "type": "number",
+            "description": "field 6"
+          }
+        },
+        "x-protobuf-message": "n3.v1.PlayerUltimate"
+      },
+      "n3.v1.MonsterDef": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MonsterDef` (proto/n3/v1/monster.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 1"
+          },
+          "source_revision": {
+            "type": "string",
+            "description": "field 2. 기획 버전. 예: monster-v0.24"
+          },
+          "common": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterCommon"
+              }
+            ],
+            "description": "field 3. 모든 몬스터에 같이 적용되는 값"
+          },
+          "monsters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/n3.v1.MonsterStats"
+            },
+            "description": "field 4. 종류별 능력치와 공격. id 로 구분"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MonsterDef"
+      },
+      "n3.v1.MonsterCommon": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MonsterCommon` (proto/n3/v1/monster.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "contact_damage": {
+            "type": "number",
+            "description": "field 1"
+          },
+          "target_compare_interval_seconds": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "target_switch_advantage_units": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "lock_target_through_recovery": {
+            "type": "boolean",
+            "description": "field 4"
+          },
+          "hit_stun_seconds": {
+            "type": "number",
+            "description": "field 5"
+          },
+          "knockback_on_hit": {
+            "type": "boolean",
+            "description": "field 6"
+          },
+          "preferred_separation_units": {
+            "type": "number",
+            "description": "field 7"
+          },
+          "spawn_warning_seconds": {
+            "type": "number",
+            "description": "field 8"
+          },
+          "invulnerable_during_emergence": {
+            "type": "boolean",
+            "description": "field 9"
+          },
+          "post_emergence_attack_delay_seconds": {
+            "type": "number",
+            "description": "field 10"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MonsterCommon"
+      },
+      "n3.v1.MonsterStats": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MonsterStats` (proto/n3/v1/monster.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "field 1. melee, ranged, laser"
+          },
+          "max_hp": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "move_speed_units_per_second": {
+            "type": "number",
+            "description": "field 3"
+          },
+          "attack_start_range_units": {
+            "type": "number",
+            "description": "field 4"
+          },
+          "requires_line_of_sight": {
+            "type": "boolean",
+            "description": "field 5. optional (없을 수 있음)"
+          },
+          "retreat_when_close": {
+            "type": "boolean",
+            "description": "field 6. optional (없을 수 있음)"
+          },
+          "attack": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterAttack"
+              }
+            ],
+            "description": "field 7"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MonsterStats"
+      },
+      "n3.v1.MonsterAttack": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MonsterAttack` (proto/n3/v1/monster.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "field 1. sector, projectileFan, instantBeam. 종류에 따라 오는 필드가 다름"
+          },
+          "recovery_seconds": {
+            "type": "number",
+            "description": "field 2"
+          },
+          "damage_per_hit": {
+            "type": "number",
+            "description": "field 3. optional (없을 수 있음)"
+          },
+          "tracking_seconds": {
+            "type": "number",
+            "description": "field 4. optional (없을 수 있음)"
+          },
+          "direction_locked_seconds": {
+            "type": "number",
+            "description": "field 5. optional (없을 수 있음)"
+          },
+          "radius_units": {
+            "type": "number",
+            "description": "field 6. optional (없을 수 있음)"
+          },
+          "range_units": {
+            "type": "number",
+            "description": "field 7. optional (없을 수 있음)"
+          },
+          "blocked_by_cover": {
+            "type": "boolean",
+            "description": "field 8. optional (없을 수 있음)"
+          },
+          "blockable_by_blade": {
+            "type": "boolean",
+            "description": "field 9. optional (없을 수 있음)"
+          },
+          "arc_degrees": {
+            "type": "number",
+            "description": "field 10. optional (없을 수 있음)"
+          },
+          "active_seconds": {
+            "type": "number",
+            "description": "field 11. optional (없을 수 있음)"
+          },
+          "max_hits_per_player": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 12. optional (없을 수 있음)"
+          },
+          "min_windup_start_to_start_seconds": {
+            "type": "number",
+            "description": "field 13. optional (없을 수 있음)"
+          },
+          "damage_per_projectile": {
+            "type": "number",
+            "description": "field 14. optional (없을 수 있음)"
+          },
+          "initial_delay_min_seconds": {
+            "type": "number",
+            "description": "field 15. optional (없을 수 있음)"
+          },
+          "initial_delay_max_seconds": {
+            "type": "number",
+            "description": "field 16. optional (없을 수 있음)"
+          },
+          "windup_seconds": {
+            "type": "number",
+            "description": "field 17. optional (없을 수 있음)"
+          },
+          "final_direction_locked_seconds": {
+            "type": "number",
+            "description": "field 18. optional (없을 수 있음)"
+          },
+          "projectile_angles_degrees": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 19"
+          },
+          "speed_units_per_second": {
+            "type": "number",
+            "description": "field 20. optional (없을 수 있음)"
+          },
+          "homing": {
+            "type": "boolean",
+            "description": "field 21. optional (없을 수 있음)"
+          },
+          "min_fire_to_next_windup_seconds": {
+            "type": "number",
+            "description": "field 22. optional (없을 수 있음)"
+          },
+          "full_width_units": {
+            "type": "number",
+            "description": "field 23. optional (없을 수 있음)"
+          },
+          "afterimage_seconds": {
+            "type": "number",
+            "description": "field 24. optional (없을 수 있음)"
+          },
+          "afterimage_deals_damage": {
+            "type": "boolean",
+            "description": "field 25. optional (없을 수 있음)"
+          },
+          "min_fire_to_fire_seconds": {
+            "type": "number",
+            "description": "field 26. optional (없을 수 있음)"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MonsterAttack"
       },
       "n3.v1.BattleResult": {
         "type": "object",

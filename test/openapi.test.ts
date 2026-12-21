@@ -108,6 +108,17 @@ describe('Swagger UI / OpenAPI', () => {
     assert.ok(op.description.includes('RUNNING'));
   });
 
+  test('BattleSetup 문서에 플레이어·몬스터 정의 스키마와 읽는 법이 나온다', () => {
+    const op = doc.paths['/internal/battles/setup'].post;
+    assert.ok(op.description!.includes('player_info') && op.description!.includes('monster_info'));
+    const field = (type: string, name: string) => doc.components.schemas[type].properties![name] as { description: string; allOf?: { $ref: string }[] };
+    assert.equal(field('n3.v1.BattleSetup', 'player_info').allOf![0].$ref, '#/components/schemas/n3.v1.PlayerDef');
+    assert.equal(field('n3.v1.BattleSetup', 'monster_info').allOf![0].$ref, '#/components/schemas/n3.v1.MonsterDef');
+    assert.match(field('n3.v1.MonsterAttack', 'kind').description, /sector, projectileFan, instantBeam/);
+    assert.match(field('n3.v1.PlayerWeapon', 'damage_per_bullet').description, /optional/);
+    assert.doesNotMatch(field('n3.v1.PlayerWeapon', 'id').description, /optional/);
+  });
+
   test('문서의 경로 목록 = 실제 라우트 (/docs 제외)', () => {
     const actual = [...registered].sort();
     assert.equal(actual.length, 18);

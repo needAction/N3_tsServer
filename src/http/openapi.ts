@@ -45,6 +45,54 @@ interface Operation {
 
 const UNAUTHORIZED = 'Authorization: Bearer <access_token> 이 없거나 틀림 / 만료 / 다시 로그인해 무효가 됨';
 
+/** BattleSetup 응답 읽는 법. 값은 예시이고 실제 값은 content/ 의 기획 JSON 을 따른다 */
+const BATTLE_SETUP_GUIDE = [
+  '**전투 정보 구성**',
+  '',
+  '| 필드 | 내용 | 원본 |',
+  '| --- | --- | --- |',
+  '| `map_data`, `map_sha256` | 맵 (`n3.v1.MapDefinition` 바이트와 해시) | `content/n3.v1.MapDefinition/` 중 시드로 고른 하나 |',
+  '| `player_info` | 플레이어 정의 (`n3.v1.PlayerDef`) | `content/n3.v1.PlayerDef/` |',
+  '| `monster_info` | 몬스터 정의 (`n3.v1.MonsterDef`) | `content/n3.v1.MonsterDef/` |',
+  '',
+  '- `map_sha256` 은 `map_data` 만 확인한다. `player_info`·`monster_info` 는 콘텐츠가 없거나 이 필드가 생기기 전에 시작된 방이면 없다.',
+  '- 무기·공격 종류마다 다른 값은 optional 이다. 그 종류에 없는 값은 오지 않는다 (0 과 구분).',
+  '',
+  '**응답 예시** (`protoc --decode` 출력 일부, 값은 예시)',
+  '',
+  '```text',
+  'room_id: "ROOM_ID"',
+  'player_ids: "alice"',
+  'player_ids: "bob"',
+  'player_info {',
+  '  source_revision: "player-v0.5"',
+  '  health { max_hp: 100 initial_hp: 100 }',
+  '  weapons { id: "rifle" slot: 1 trigger: "automatic" damage_per_bullet: 10 }',
+  '}',
+  'monster_info {',
+  '  source_revision: "monster-v0.24"',
+  '  common { spawn_warning_seconds: 0.8 }',
+  '  monsters { id: "melee" max_hp: 30 attack { kind: "sector" damage_per_hit: 10 } }',
+  '}',
+  '```',
+].join('\n');
+
+/** 필드 번호만으로 뜻을 알기 어려운 필드의 설명 (메시지 이름.필드 이름). 스키마 설명에 덧붙인다 */
+const FIELD_NOTES: Record<string, string> = {
+  'n3.v1.BattleSetup.player_info': '플레이어 정의. 콘텐츠가 없으면 없음',
+  'n3.v1.BattleSetup.monster_info': '몬스터 정의. 콘텐츠가 없으면 없음',
+  'n3.v1.PlayerDef.source_revision': '기획 버전. 예: player-v0.5',
+  'n3.v1.PlayerDef.weapons': '무기 목록. id 로 구분',
+  'n3.v1.PlayerWeapon.id': 'rifle, shotgun, blade',
+  'n3.v1.PlayerWeapon.trigger': 'automatic, singlePress',
+  'n3.v1.PlayerTeamDistanceTier.id': 'near, mid, far',
+  'n3.v1.MonsterDef.source_revision': '기획 버전. 예: monster-v0.24',
+  'n3.v1.MonsterDef.common': '모든 몬스터에 같이 적용되는 값',
+  'n3.v1.MonsterDef.monsters': '종류별 능력치와 공격. id 로 구분',
+  'n3.v1.MonsterStats.id': 'melee, ranged, laser',
+  'n3.v1.MonsterAttack.kind': 'sector, projectileFan, instantBeam. 종류에 따라 오는 필드가 다름',
+};
+
 const OPERATIONS: Operation[] = [
   {
     method: 'post',
@@ -140,7 +188,7 @@ const OPERATIONS: Operation[] = [
     summary: '방장 전용 게임 시작',
     description:
       '서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 시드를 만들고 맵을 고른다. ' +
-      '그 다음 전투 서버로 전투 정보(`n3.v1.BattleSetup`: 참가자, 방 번호, 시드, 맵 바이트와 sha256)를 밀어 넣고, ' +
+      '그 다음 전투 서버로 전투 정보(`n3.v1.BattleSetup`: 참가자, 방 번호, 시드, 맵 바이트와 sha256, 플레이어·몬스터 정의)를 밀어 넣고, ' +
       '전투 서버가 같은 해시로 확인(ack)하면 STARTED 로 바꾼다 (보통 수십 ms, 재시도 포함 최대 약 6초). ' +
       '이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다. 보내는 중에 온 요청은 같은 결과를 기다린다. ' +
       '응답에는 맵이 없다. 클라이언트는 STARTED 를 확인하면 전투 서버에 접속해 맵을 받는다.',
@@ -220,7 +268,8 @@ const OPERATIONS: Operation[] = [
     description:
       '보통은 방이 시작될 때 메인 서버가 전투 서버 `POST /battles/setup` 으로 같은 `BattleSetup` 을 밀어 넣는다. ' +
       '이 API 는 전투 서버가 모르는 방으로 입장 요청이 왔을 때(전투 서버 재시작, `BATTLE_SERVER_URL` 을 비운 개발 환경) 쓴다. ' +
-      '받은 쪽은 sha256(map_data) == map_sha256 을 확인한다.',
+      '받은 쪽은 sha256(map_data) == map_sha256 을 확인한다. 플레이어·몬스터 정의는 맵과 별도로 player_info·monster_info 에 들어 있다.\n\n' +
+      BATTLE_SETUP_GUIDE,
     request: { schema: BattleSetupRequestSchema, example: { roomId: 'ROOM_ID' } },
     response: BattleSetupSchema,
     errors: { 401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림`, 404: '시작된 방이 없음' },
@@ -326,7 +375,7 @@ function buildSchemas(roots: DescMessage[]): Record<string, Json> {
     for (const f of d.fields) {
       // $ref 옆에 설명을 둘 수 없으므로 allOf 로 감싼다
       const s = fieldSchema(f, collect);
-      const note = `field ${f.number}`;
+      const note = [`field ${f.number}`, f.proto.proto3Optional && 'optional (없을 수 있음)', FIELD_NOTES[`${d.typeName}.${f.name}`]].filter(Boolean).join('. ');
       properties[f.name] = '$ref' in s ? { allOf: [s], description: note } : { ...s, description: note };
     }
     schemas[d.typeName] = {

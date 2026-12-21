@@ -87,13 +87,15 @@ sequenceDiagram
 | `room.Random` | 시드로 시작한 `System.Random`. 판 안의 무작위 요소에 이것만 쓰면 같은 시드로 재현됩니다 |
 | `room.RoomNo` | 로비에 보인 방 번호. 로그와 표시용이고, 방을 구분할 때는 `RoomId`를 씁니다 |
 | `room.Setup.PlayerIds` | 참가자 2명. 방장이 첫 번째입니다 |
+| `room.Setup.PlayerInfo` | 플레이어 정의(`PlayerDef`). 예: `PlayerInfo.Health.MaxHp`, `PlayerInfo.Weapons`. 전투 서버를 새 C# 생성 코드로 빌드해야 보입니다. 없을 수 있으니 null을 확인합니다 |
+| `room.Setup.MonsterInfo` | 몬스터 정의(`MonsterDef`). 예: `MonsterInfo.Common`, `MonsterInfo.Monsters`(`Id`로 구분). 위와 같습니다 |
 | `room.Setup.MapData` / `MapSha256` | 받은 원본 바이트와 해시. 클라이언트에 그대로 보냅니다 |
 
 - 방은 `BattleServer.CreateRoom`에서 만들어집니다. 밀어 넣기와 가져오기 모두 여기를 거칩니다.
   - 로그 예: `방 생성(밀어 넣기): <room_id> #<번호>, 시드 …, 맵 stage_01_01 (…바이트, sha256 …)`
 - 클라이언트는 `BattleClient.LatestMap`으로 같은 맵을 읽습니다. 해시 확인을 통과한 맵만 들어 있고, 통과하지 못했으면 null입니다.
-- 스키마는 `N3_Server/proto/n3/v1/map.proto`입니다. 기획 JSON이 바뀌면 다음 순서로 맞춥니다.
-  1. `map.proto`를 함께 고칩니다.
+- 스키마는 `N3_Server/proto/n3/v1/`의 `map.proto`, `player.proto`, `monster.proto`입니다. 기획 JSON이 바뀌면 다음 순서로 맞춥니다.
+  1. 해당 `.proto`를 함께 고칩니다.
   2. `npm run proto`를 실행합니다.
   3. `npm run proto:client`를 실행해 C# 코드를 다시 만듭니다.
 

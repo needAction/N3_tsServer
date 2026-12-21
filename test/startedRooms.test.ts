@@ -20,6 +20,9 @@ const { JoinRoomRequestSchema, SetReadyRequestSchema, InviteRequestSchema, Invit
   await import('../src/generated/n3/v1/room_pb.js');
 const { BattleSetupRequestSchema, BattleSetupSchema, BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 
+const { ContentSet, loadContent, setContent } = await import('../src/content/store.js');
+const { config } = await import('../src/config/index.js');
+
 const app = buildServer({ docs: false });
 app.log.level = 'silent';
 const internalApp = buildInternalServer();
@@ -123,6 +126,24 @@ describe('started_rooms', () => {
     assert.equal(await startedRoomsCollection().countDocuments({ _id: roomId }), 0);
 
     assert.equal((await report(roomId, [a])).statusCode, 204); // 같은 결과 재전송은 그대로 204
+  });
+
+  test('재시작 후: 콘텐츠가 바뀌어도 시작할 때의 맵·플레이어·몬스터 정의를 그대로 보낸다', async () => {
+    setContent(await loadContent(config.contentDir));
+    try {
+      const { roomId } = await startViaRoom();
+      const before = (await setup(roomId)).rawPayload;
+      const sent = fromBinary(BattleSetupSchema, before);
+      assert.ok(sent.playerInfo && sent.monsterInfo);
+      setContent(new ContentSet(new Map())); // 재시작 뒤 콘텐츠가 달라진 상황
+      rooms.resetForTests();
+      await restoreStartedRooms();
+      const again = fromBinary(BattleSetupSchema, (await setup(roomId)).rawPayload);
+      // 방 번호는 다른 테스트가 남긴 방과 겹치면 새로 매겨지므로 비교하지 않는다
+      assert.deepEqual({ ...again, roomNo: 0 }, { ...sent, roomNo: 0 });
+    } finally {
+      setContent(undefined);
+    }
   });
 
   test('만료된 방은 되살리지 않는다', async () => {

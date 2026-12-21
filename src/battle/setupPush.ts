@@ -102,6 +102,9 @@ export function httpBattleSetupPusher(options: HttpPusherOptions): BattleSetupPu
         players: setup.playerIds.join(','),
         bytes: body.length,
         mapSha256: Buffer.from(setup.mapSha256).toString('hex').slice(0, 16),
+        // 함께 보낸 플레이어·몬스터 정의의 기획 버전 (없으면 '없음')
+        playerInfo: setup.playerInfo?.sourceRevision ?? '없음',
+        monsterInfo: setup.monsterInfo?.sourceRevision ?? '없음',
       };
       for (let attempt = 0; ; attempt++) {
         try {
