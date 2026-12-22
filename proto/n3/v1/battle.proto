@@ -29,6 +29,25 @@ enum JoinBattleResult {
   JOIN_BATTLE_RESULT_INVALID_TICKET = 8; // 입장권이 없거나, 서명이 틀렸거나, 만료됐거나, 이미 쓴 입장권
 }
 
+enum MonsterKind {
+  MONSTER_KIND_UNSPECIFIED = 0;
+  MONSTER_KIND_MELEE = 1;
+  MONSTER_KIND_RANGED = 2;
+  MONSTER_KIND_LASER = 3;
+}
+
+// 방 진행 단계. 성공·실패 뒤 서버는 잠시 스냅샷을 더 보낸 뒤 BattleEnd를 보낸다.
+enum BattlePhase {
+  BATTLE_PHASE_UNSPECIFIED = 0; // 예전 서버 (진행 정보 없음)
+  BATTLE_PHASE_WAITING = 1; // 아레나에 들어오기를 기다림
+  BATTLE_PHASE_START_DELAY = 2;
+  BATTLE_PHASE_WAVES = 3;
+  BATTLE_PHASE_OBJECTIVE = 4; // 문 기믹 제한 시간
+  BATTLE_PHASE_CLEARED = 5; // 문 열림. 다음 방에 들어가면 COMPLETE
+  BATTLE_PHASE_COMPLETE = 6;
+  BATTLE_PHASE_FAILED = 7;
+}
+
 // 전투 서버 -> 클라이언트: 입장 결과. ACCEPTED가 아니면 서버가 곧 연결을 끊는다.
 message JoinBattleResponse {
   JoinBattleResult result = 1;
@@ -58,9 +77,9 @@ message BattleEnd {
   string reason = 2; // 비어 있으면 정상 종료. 맵 로드 실패 등으로 전투 없이 끝났을 때 사유
 }
 
-// ── 실시간 이동 동기화 (서버 권한) ──
-// 클라이언트는 입력만 보내고, 위치는 전투 서버가 계산해 방 안 모두에게 스냅샷으로 보낸다.
-// 좌표는 전투 구역 기준점에서의 상대 좌표(미터)다. 기준점·스폰 위치·이동 속도는 스테이지 데이터가 확정되면 데이터로 옮긴다.
+// ── 실시간 동기화 (서버 권한) ──
+// 클라이언트는 입력만 보내고, 위치·체력·몬스터·진행은 전투 서버가 계산해 방 안 모두에게 스냅샷으로 보낸다.
+// 좌표는 전투 구역 기준점에서의 상대 좌표(미터)다.
 
 message Vec3 {
   float x = 1;
@@ -68,7 +87,7 @@ message Vec3 {
   float z = 3;
 }
 
-// 클라이언트 -> 전투 서버: 이동 입력 (초당 20회). 서버는 길이를 1 이하로 잘라 쓴다.
+// 클라이언트 -> 전투 서버: 입력 (초당 30회 + 버튼을 누른 순간). 서버는 이동 길이를 1 이하로 잘라 쓴다.
 message PlayerInput {
   float move_x = 1; // 월드 X 방향 (-1 ~ 1)
   float move_z = 2; // 월드 Z 방향 (-1 ~ 1)
@@ -76,15 +95,95 @@ message PlayerInput {
   // 서버는 연결마다 마지막으로 받은 값보다 새로운 것만 쓴다 (순환 비교, 같은 값·과거 값은 버림). 새 연결을 받으면 처음부터 받는다.
   // optional: 값이 0이어도 보냈는지 구분한다. seq 없는 예전 입력은 그 연결에서 seq 있는 입력이 오기 전까지만 받는다.
   optional uint32 seq = 3;
+  float aim_yaw = 4; // 조준 방향 (도). 쓰러진 동안은 무시
+  bool fire = 5; // 공격 버튼을 누르고 있음 (자동 무기는 누르는 동안 연사)
+  bool interact = 6; // 상호작용(문 기믹·소생)을 누르고 있음
+  uint32 weapon_slot = 7; // 고른 무기 칸 (수치 데이터 weapons[].slot). 0·없는 칸이면 바꾸지 않음
+  // 누름 횟수: 누를 때마다 1씩 올린다 (uint32 순환). 서버는 연결의 첫 입력 값을 기준으로 삼고, 값이 바뀌면 다음 스텝에 한 번 실행한다.
+  // 횟수로 보내므로 비신뢰 채널에서 패킷이 빠져도 누름을 잃지 않는다.
+  uint32 fire_count = 8;
+  uint32 reload_count = 9;
+  uint32 dash_count = 10;
+  uint32 ultimate_count = 11;
 }
 
 message PlayerState {
   string player_id = 1;
-  Vec3 position = 2;
+  Vec3 position = 2; // 몸통 가운데
+  float yaw = 3; // 조준 방향 (도)
+  float hp = 4; // 0 이하면 쓰러짐
+  float stamina = 5;
+  uint32 weapon_slot = 6;
+  uint32 ammo = 7; // 든 무기의 탄창 안 탄
+  bool reloading = 8;
+  uint32 attack_count = 9; // 공격을 시작할 때마다 1씩 올라감 (연출용)
+  uint32 kills = 10;
+  float revive_seconds_left = 11; // 쓰러진 동안: 소생 제한까지 남은 시간
+  float revive_seconds_done = 12; // 쓰러진 동안: 소생이 진행된 시간
+  float rage = 13; // 광폭화 게이지 (0 ~ 수치 데이터 rage.maxGauge)
 }
 
-// 전투 서버 -> 클라이언트: 방 안 플레이어 상태 (초당 20회)
+message MonsterState {
+  uint32 id = 1; // 방 안에서 겹치지 않는 번호 (1부터)
+  MonsterKind kind = 2;
+  Vec3 position = 3; // 발밑
+  float yaw = 4;
+  float hp = 5;
+  bool emerged = 6; // false면 등장 경고 중 (아직 보이지 않음)
+  uint32 attack_count = 7; // 공격을 시작할 때마다 1씩 올라감 (연출용)
+}
+
+// 전투 서버 -> 클라이언트: 방 전체 상태 (초당 20회). 비신뢰 채널, 패킷 하나에 들어가지 않을 만큼 크면 신뢰 채널.
 message BattleSnapshot {
   uint32 tick = 1; // 마지막으로 계산한 서버 고정 스텝 번호 (초당 30스텝, 전송 횟수 아님). 스냅샷 사이에 1 이상 늘 수 있다
   repeated PlayerState players = 2;
+  repeated MonsterState monsters = 3; // 살아 있는 몬스터 전부. 목록에서 빠진 몬스터는 죽은 것
+  BattlePhase phase = 4;
+  float phase_seconds_left = 5; // START_DELAY·OBJECTIVE의 남은 시간
+  uint32 team_kills = 6;
+  float ultimate_points = 7; // 팀 공용 궁극기 점수
+  float ultimate_seconds_left = 8; // 궁극기 남은 시간 (0이면 꺼짐)
+  string fail_reason = 9; // FAILED일 때 사유
+  uint32 room = 10; // 지금 전투 중인 방 (1 = 1-1, 2 = 1-2). 0 이면 1-1 만 있는 예전 서버
+}
+
+// 전투 서버 -> 클라이언트: 한 스텝에 생긴 일 (신뢰 채널). 클라이언트는 그 tick을 재생할 때 보여 준다.
+message BattleEvents {
+  uint32 tick = 1;
+  repeated ShotFired shots = 2;
+  repeated ShotEnded shot_ends = 3;
+  repeated FleshPickup flesh = 4;
+  repeated BeamFired beams = 5;
+}
+
+// 한 번의 발사. 탄 번호는 first_id부터 yaws 순서대로다.
+message ShotFired {
+  uint32 first_id = 1;
+  string player_id = 2; // 쏜 플레이어. 비어 있으면 몬스터
+  uint32 monster_id = 3;
+  Vec3 origin = 4;
+  repeated float yaws = 5;
+  float speed = 6;
+  float range = 7;
+}
+
+// 탄이 사거리 전에 끝남 (맞음·벽·칼 막기).
+message ShotEnded {
+  uint32 shot_id = 1;
+  Vec3 position = 2;
+  bool guarded = 3; // 칼로 막음
+}
+
+// 칼 처치로 나온 살점. 정해진 시간 뒤 받는 사람이 회복한다 (회복 판정은 서버).
+message FleshPickup {
+  string player_id = 1; // 받는 사람
+  Vec3 position = 2;
+  uint32 count = 3;
+}
+
+// 레이저 몬스터의 즉시 판정 광선. 맞은 판정은 서버가 이미 했고, 화면은 잔상만 그린다.
+message BeamFired {
+  uint32 monster_id = 1;
+  Vec3 origin = 2;
+  Vec3 end = 3; // 벽에 막혔으면 막힌 곳
 }

@@ -10,7 +10,7 @@
     "hitStunSeconds": 0.1
   },
   "movement": {
-    "baseSpeedUnitsPerSecond": 6,
+    "baseSpeedUnitsPerSecond": 10,
     "reloadMovementMultiplier": 0.7,
     "attackingMovementMultiplier": 1
   },

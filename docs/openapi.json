@@ -1990,6 +1990,26 @@
           "post_emergence_attack_delay_seconds": {
             "type": "number",
             "description": "field 10"
+          },
+          "spawn_player_clearance_units": {
+            "type": "number",
+            "description": "field 11"
+          },
+          "spawn_fallback_radii_units": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "field 12"
+          },
+          "spawn_fallback_directions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "field 13"
+          },
+          "spawn_retry_seconds": {
+            "type": "number",
+            "description": "field 14"
           }
         },
         "x-protobuf-message": "n3.v1.MonsterCommon"

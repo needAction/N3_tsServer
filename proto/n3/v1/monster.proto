@@ -28,6 +28,11 @@ message MonsterCommon {
   float spawn_warning_seconds = 8;
   bool invulnerable_during_emergence = 9;
   float post_emergence_attack_delay_seconds = 10;
+  // 스폰 위치 고르기. 정해진 스폰 지점에 플레이어가 가까우면 그 둘레의 다른 자리를 찾는다.
+  float spawn_player_clearance_units = 11;           // 스폰 지점과 플레이어 사이에 비워 둘 거리. 이보다 가까우면 다른 자리를 찾는다
+  repeated float spawn_fallback_radii_units = 12;    // 다른 자리를 찾을 때 스폰 지점에서 떨어진 거리 후보 (가까운 순)
+  int32 spawn_fallback_directions = 13;              // 거리 후보마다 살펴볼 방향 수 (예: 8 = 45도 간격)
+  float spawn_retry_seconds = 14;                    // 빈 자리가 없을 때 다시 찾기까지 기다리는 시간
 }
 
 message MonsterStats {
