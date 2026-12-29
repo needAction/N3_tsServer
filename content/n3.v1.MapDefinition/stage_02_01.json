@@ -90,7 +90,12 @@
           },
           {
             "monsterType": "charger",
-            "spawnCount": 3,
+            "spawnCount": 1,
+            "anchorName": "MonsterSpawn_West"
+          },
+          {
+            "monsterType": "charger",
+            "spawnCount": 2,
             "anchorName": "MonsterSpawn_East"
           }
         ],

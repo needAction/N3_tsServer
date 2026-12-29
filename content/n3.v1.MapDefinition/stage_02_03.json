@@ -54,8 +54,13 @@
           },
           {
             "monsterType": "charger",
-            "spawnCount": 8,
+            "spawnCount": 4,
             "anchorName": "MonsterSpawn_West"
+          },
+          {
+            "monsterType": "charger",
+            "spawnCount": 4,
+            "anchorName": "MonsterSpawn_East"
           },
           {
             "monsterType": "grabber",
@@ -91,17 +96,27 @@
           {
             "monsterType": "laser",
             "spawnCount": 5,
-            "anchorName": "MonsterSpawn_NorthWest"
+            "anchorName": "MonsterSpawn_North"
           },
           {
             "monsterType": "charger",
-            "spawnCount": 4,
+            "spawnCount": 2,
+            "anchorName": "MonsterSpawn_West"
+          },
+          {
+            "monsterType": "charger",
+            "spawnCount": 2,
             "anchorName": "MonsterSpawn_East"
           },
           {
             "monsterType": "grabber",
-            "spawnCount": 2,
-            "anchorName": "MonsterSpawn_North"
+            "spawnCount": 1,
+            "anchorName": "MonsterSpawn_NorthWest"
+          },
+          {
+            "monsterType": "grabber",
+            "spawnCount": 1,
+            "anchorName": "MonsterSpawn_NorthEast"
           }
         ],
         "items": []
@@ -146,8 +161,13 @@
           },
           {
             "monsterType": "grabber",
-            "spawnCount": 3,
+            "spawnCount": 1,
             "anchorName": "MonsterSpawn_NorthWest"
+          },
+          {
+            "monsterType": "grabber",
+            "spawnCount": 2,
+            "anchorName": "MonsterSpawn_NorthEast"
           }
         ],
         "items": []
