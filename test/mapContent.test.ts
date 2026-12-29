@@ -18,6 +18,7 @@ const { asPlayer } = await import('./helpers/asPlayer.js');
 const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema } = await import('../src/generated/n3/v1/room_pb.js');
 const { BattleSetupRequestSchema, BattleSetupSchema, BattleStageRequestSchema, StageMapsSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const { MapDefinitionSchema } = await import('../src/generated/n3/v1/map_pb.js');
+const { battleMap, stageMaps } = await import('../src/matchmaking/map.js');
 
 const app = buildServer();
 app.log.level = 'silent';
@@ -123,4 +124,22 @@ test('기획 맵 JSON 의 값이 MapDefinition 으로 빠짐없이 읽힌다 (nu
     walk(raw, back, entry.name);
     assert.deepEqual(lost, []);
   }
+});
+
+test('스테이지 묶음: 3스테이지와 stage_boss 를 추가해도 순서대로 이어진다', () => {
+  const maps = ['stage_01_01', 'stage_01_02', 'stage_02_01', 'stage_03_01', 'stage_boss'].map((id) => battleMap(new TextEncoder().encode(id), id));
+  const seen: string[][] = [];
+  let next: string | undefined;
+  do {
+    const stage = stageMaps(maps, next)!;
+    seen.push([stage.stageId, ...stage.maps.map((m) => m.mapId)]);
+    next = stage.nextStageId;
+  } while (next);
+  assert.deepEqual(seen, [
+    ['stage_01', 'stage_01_01', 'stage_01_02'],
+    ['stage_02', 'stage_02_01'],
+    ['stage_03', 'stage_03_01'],
+    ['stage_boss', 'stage_boss'],
+  ]);
+  assert.equal(stageMaps(maps, 'stage_04'), undefined);
 });

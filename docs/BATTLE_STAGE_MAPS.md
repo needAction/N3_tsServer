@@ -52,12 +52,36 @@ sequenceDiagram
     C->>B: BattleReady{ok}
     Note over B: 모두 준비 + 서버 씬 열림 → 상태를 이어 새 씬에 세움
     B-->>C: BattleSnapshot{room 3}
-    Note over B: 3초 뒤 성공, 결과 저장 (2-1 웨이브가 붙기 전까지)
+    Note over C,B: 2-1 웨이브 (room 3) → 문 열림 → 2-2 (room 4) → 2-3 (room 5)
+    Note over B: 마지막 방을 다 깨면 성공, 결과 저장
 ```
 
 - 체력·탄·광폭화·궁극기·처치 수는 이어집니다. 남은 몬스터와 탄은 지웁니다.
 - `first_room`: 비신뢰 채널로 늦게 온 이전 씬 스냅샷을 클라이언트가 버리는 기준입니다.
 - 승강기 조건은 LAN과 같습니다. 남은 참가자가 모두 서 있는 채로 타야 출발합니다 (예전 전용 서버: 한 명만 다리에 올라서도 끝).
+
+### 스테이지 2 웨이브 진행
+
+| room | 맵 | 공간 | 시작 | 다 깨면 |
+| --- | --- | --- | --- | --- |
+| 3 | 2-1 | Stage2 씬 2-1 | 생존자 한 명이 방에 들어옴 | 북쪽 문이 열림 |
+| 4 | 2-2 | Stage2 씬 2-2 (다리 건너) | 생존자 한 명이 방에 들어옴 | 바로 2-3으로 |
+| 5 | 2-3 | **2-2 자리에서 이어 함** (씬에 2-3 공간이 없음) | 바로 | 전투 성공 |
+
+- 방 수는 메인 서버가 보낸 맵 수를 따릅니다. `stage_02_04`를 추가하면 room 6으로 이어집니다.
+- 스폰 위치: 그 방 바닥 안에 있는 씬의 `MonsterSpawn_*`, 없으면 임시 위치(`StageTwoLayout.DefaultAnchor`). 씬에 놓으면 코드 수정 없이 그 자리를 씁니다.
+- `charger`·`grabber`는 판정이 없어 **스폰하지 않고** 서버 로그에 뺀 수를 남깁니다. 웨이브 몬스터 수가 그만큼 적습니다.
+- 스폰 간격·동시 수·시작 대기는 맵에 없어 1-1의 같은 번호 웨이브 값을 씁니다 (1-2와 같음).
+
+### 전투 서버가 쓰는 메인 서버 API
+
+| API | 쓰는 때 |
+| --- | --- |
+| `POST /internal/battles/setup` | 밀어 넣기를 받지 못한 방의 전투 정보 (첫 스테이지 맵 포함) |
+| `POST /internal/battles/stage` | 씬 전환 때 다음 스테이지의 맵 전부 (`stage_02` … `stage_boss`) |
+| `POST /internal/battles/presence` | 준비·진행 상태 보고 |
+| `POST /internal/battles/result` | 결과 저장 |
+| `POST /internal/battles/abort` | 결과 없이 끝난 전투 |
 
 ## 3. 작업 결과
 
@@ -66,7 +90,7 @@ sequenceDiagram
 | 1-1 맵 | `BattleSetup.map_data` (기존 그대로) |
 | 1-2 맵 | `BattleSetup.stage` (**변경**: 빌드 안 파일을 읽지 않음) |
 | 플레이어·몬스터 | `player_info`, `monster_info` (기존 그대로) |
-| 스테이지 2 이후 | 씬 전환 때 `MainServerApi.FetchStageAsync`로 받음. 지금은 첫 맵으로 씬을 고르고 클라이언트에 전달하는 데까지 쓰고, 웨이브는 아직 쓰지 않음 (5장) |
+| 스테이지 2 이후 | 씬 전환 때 `MainServerApi.FetchStageAsync`로 받은 맵으로 2-1 → 2-2 → 2-3 웨이브를 진행 |
 
 - 메인 서버: `src/content/stages.ts`, `src/content/mapCheck.ts`, `src/matchmaking/map.ts`, `src/http/routes/internal.ts`
 - 전투 서버(GRAFTWAKE `Assets/3.Script/Server/`): `BattleSetupCheck.cs`, `BattleRoom.cs`, `MainServerApi.cs`, `BattleServer.cs`(`UpdateStageChange`), `ServerBattle.cs`(`EnterStageTwo`), `SetupReceiver.cs`
@@ -87,7 +111,10 @@ sequenceDiagram
 
 | 항목 | 내용 |
 | --- | --- |
-| 스테이지 2 전투 | 도착 3초 뒤 성공으로 끝납니다. 웨이브를 붙이려면 `Stage2_Perfusion_Hall` 씬의 `MonsterSpawn_*` 앵커와 `charger`·`grabber` 서버 판정이 필요합니다. 붙이는 곳은 `ServerBattle.UpdatePhase`의 room 3 대기이고, 맵은 `BattleRoom.Stage`에 있습니다 |
+| 새 몬스터 | `charger`·`grabber`의 서버 판정과 클라이언트 표시가 필요합니다. 준비되면 `StageMapJson.PendingTypes`에서 `MonsterTypes`로 옮깁니다 |
+| 스폰 위치 | 임시 위치입니다. Stage2 씬의 방마다 `MonsterSpawn_*`를 놓아야 합니다 |
+| 2-3 공간 | 씬에 없습니다. 생기면 `StageTwoLayout.RoomArena`와 충돌(`Ground`)에 추가합니다 |
+| LAN·1인 테스트 | 스테이지 2 웨이브는 전용 서버에만 붙였습니다 |
 | 씬 전환 실패 | 맵을 못 받거나, 서버·클라이언트가 씬을 못 열거나, 30초 안에 준비가 안 되면 "맵 로드 실패"로 방을 닫습니다. **1-2까지 깬 전적도 남지 않습니다** (전투 시작 실패와 같은 처리) |
 | 전환 중 접속 끊김 | 끊긴 사람은 이탈 처리되고 남은 사람은 계속합니다. 모두 끊기면 결과 없이 닫힙니다 |
 | 스테이지 3 이후 | `BattleScene`에 스테이지 2 씬만 연결했습니다. 스테이지 3을 붙일 때 씬과 도착 자리를 추가해야 합니다 |
