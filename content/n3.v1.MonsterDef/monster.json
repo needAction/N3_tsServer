@@ -37,6 +37,13 @@
         "maxHitsPerPlayer": 1,
         "recoverySeconds": 0.8,
         "minWindupStartToStartSeconds": 1.4
+      },
+      "actions": {
+        "idle": { "animations": ["Idle"] },
+        "run": { "animations": ["Run"] },
+        "warningSigns": {},
+        "attack": { "animations": ["Attack"] },
+        "death": { "animations": ["Death01", "Death02"] }
       }
     },
     {
@@ -66,6 +73,13 @@
         "blockableByBlade": true,
         "recoverySeconds": 0.4,
         "minFireToNextWindupSeconds": 2.4
+      },
+      "actions": {
+        "idle": { "animations": ["Idle"] },
+        "run": { "animations": ["Run"] },
+        "warningSigns": {},
+        "attack": { "animations": ["Attack"] },
+        "death": { "animations": ["Death01", "Death02"] }
       }
     },
     {
@@ -88,6 +102,13 @@
         "blockableByBlade": false,
         "recoverySeconds": 1,
         "minFireToFireSeconds": 4.5
+      },
+      "actions": {
+        "idle": { "animations": ["Idle"] },
+        "run": { "animations": ["Run"] },
+        "warningSigns": {},
+        "attack": { "animations": ["Attack"] },
+        "death": { "animations": ["Death01", "Death02"] }
       }
     },
     {
@@ -110,6 +131,13 @@
         "blockableByBlade": false,
         "recoverySeconds": 1.35,
         "minWindupStartToStartSeconds": 4.8
+      },
+      "actions": {
+        "idle": { "animations": ["Idle"] },
+        "run": { "animations": ["Run"] },
+        "warningSigns": { "animations": ["ChargeStart"] },
+        "attack": { "animations": ["ChargeLoop", "Impact"] },
+        "death": { "animations": ["Death01", "Death02"] }
       }
     },
     {
@@ -129,6 +157,13 @@
         "maxHitsPerPlayer": 1,
         "recoverySeconds": 0.5,
         "minWindupStartToStartSeconds": 7
+      },
+      "actions": {
+        "idle": {},
+        "run": {},
+        "warningSigns": {},
+        "attack": {},
+        "death": {}
       }
     }
   ]

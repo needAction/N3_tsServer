@@ -52,7 +52,23 @@ content/
 
 모든 방이 같은 정의를 쓰므로 폴더마다 파일을 **하나만** 둡니다 (`src/content/battleDefs.ts`).
 
-- **오류**: 파일이 두 개 이상, `weapons`·`monsters`가 비어 있음, `id`가 비었거나 겹침
+- **오류**: 파일이 두 개 이상, `weapons`·`monsters`가 비어 있음, `id`가 비었거나 겹침, 몬스터의 `actions`에 다섯 동작 중 빠진 것이 있음
+- **경고** (시작은 됨): 동작의 애니메이션이 아직 없음 (`{}`)
+
+몬스터 전투 동작(`monsters[].actions`)은 종류마다 다섯 가지를 모두 적습니다.
+
+| 키 | 뜻 |
+| --- | --- |
+| `idle` | 대기 |
+| `run` | 이동·추적 |
+| `warningSigns` | 전조증상. 공격 시작부터 판정(발사) 전까지 |
+| `attack` | 공격 판정(발사)과 그 뒤 회복 |
+| `death` | 사망 |
+
+- 값은 `{ "animations": ["Unity Animator 상태 이름"] }`입니다. 아직 정하지 않았으면 `{}`로 둡니다.
+- 여러 개면 `attack`·`warningSigns`는 이어서 재생하는 순서, `death`는 쓰러지는 방향에 따라 고르는 후보입니다.
+- 전조 시간은 따로 적지 않습니다. `attack` 수치의 `windupSeconds`(없으면 `trackingSeconds` + `directionLockedSeconds`)를 씁니다.
+
 - 정의 파일이 없으면 서버는 시작되지만 전투 서버에 그 정의가 가지 않습니다 (`npm test`에서 잡힙니다).
 - 새 키를 넣으려면 `proto/n3/v1/player.proto`·`monster.proto`에 먼저 필드를 추가하고 `npm run proto`를 실행합니다.
 

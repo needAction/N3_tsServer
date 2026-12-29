@@ -2,7 +2,7 @@
 // DB·네트워크 불필요. 맵 파일과 무관하게 돌도록 두 폴더만 임시 폴더로 복사해 읽는다. 맵 전달은 mapContent.test.ts.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
@@ -80,3 +80,25 @@ for (const schema of [PlayerDefSchema, MonsterDefSchema] as DescMessage[]) {
     assert.deepEqual(JSON.parse(text), raw);
   });
 }
+
+test('몬스터마다 전투 동작 5가지가 있어야 하고, 애니메이션이 비면 경고만 한다', async () => {
+  const file = join(dir, MonsterDefSchema.typeName, 'monster.json');
+  const original = await readFile(file, 'utf8');
+  const keys = ['idle', 'run', 'warningSigns', 'attack', 'death'];
+  for (const m of JSON.parse(original).monsters) assert.deepEqual(Object.keys(m.actions), keys, m.id);
+  assert.ok(contentSet.warnings.some((w) => w.includes('grabber') && w.includes('warningSigns')));
+  assert.ok(!contentSet.warnings.some((w) => w.includes('charger')));
+  try {
+    const broken = JSON.parse(original);
+    delete broken.monsters[0].actions.warningSigns;
+    delete broken.monsters[1].actions;
+    broken.monsters[2].actions.run.animations = [''];
+    await writeFile(file, JSON.stringify(broken));
+    await assert.rejects(loadContent(dir), (err: Error) => /melee 의 actions 에 warningSigns 가/.test(err.message) && /ranged 의 actions 에 idle, run/.test(err.message) && /laser 의 actions 에 빈/.test(err.message));
+    broken.monsters[0].actions.warning = {}; // 정해지지 않은 키는 형식 오류
+    await writeFile(file, JSON.stringify(broken));
+    await assert.rejects(loadContent(dir), /warning/);
+  } finally {
+    await writeFile(file, original);
+  }
+});

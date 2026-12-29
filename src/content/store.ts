@@ -113,10 +113,11 @@ export async function loadContent(dir: string, registry?: Registry): Promise<Con
   const monsters = [...(byType.get(MonsterDefSchema.typeName)?.values() ?? [])].flatMap((e) => (e.message as MonsterDef).monsters.map((m) => m.id));
   const checked = checkMaps(maps, monsters.length > 0 ? new Set(monsters) : undefined);
   // 플레이어·몬스터 정의: src/content/battleDefs.ts
-  problems.push(...checked.problems, ...checkBattleDefs(new ContentSet(byType)));
+  const defs = checkBattleDefs(new ContentSet(byType));
+  problems.push(...checked.problems, ...defs.problems);
 
   if (problems.length > 0) throw new ContentError(problems);
-  return new ContentSet(byType, checked.warnings);
+  return new ContentSet(byType, [...checked.warnings, ...defs.warnings]);
 }
 
 async function isDirectory(path: string): Promise<boolean> {

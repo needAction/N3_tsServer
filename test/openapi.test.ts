@@ -115,6 +115,15 @@ describe('Swagger UI / OpenAPI', () => {
     assert.equal(field('n3.v1.BattleSetup', 'player_info').allOf![0].$ref, '#/components/schemas/n3.v1.PlayerDef');
     assert.equal(field('n3.v1.BattleSetup', 'monster_info').allOf![0].$ref, '#/components/schemas/n3.v1.MonsterDef');
     assert.match(field('n3.v1.MonsterAttack', 'kind').description, /sector, projectileFan, instantBeam/);
+    // 몬스터 전투 동작: 다섯 필드마다 설명이 있고, 읽는 법과 응답 예시에도 나온다
+    assert.equal(field('n3.v1.MonsterStats', 'actions').allOf![0].$ref, '#/components/schemas/n3.v1.MonsterActions');
+    const actions = ['idle', 'run', 'warning_signs', 'attack', 'death'];
+    assert.deepEqual(Object.keys(doc.components.schemas['n3.v1.MonsterActions'].properties!), actions);
+    for (const name of actions) {
+      assert.match(field('n3.v1.MonsterActions', name).description, /^field \d\. \S/, name);
+      assert.ok(op.description!.includes(`      ${name} { animations: `), `응답 예시에 ${name}`);
+    }
+    assert.match(field('n3.v1.MonsterAction', 'animations').description, /Animator/);
     assert.match(field('n3.v1.PlayerWeapon', 'damage_per_bullet').description, /optional/);
     assert.doesNotMatch(field('n3.v1.PlayerWeapon', 'id').description, /optional/);
   });

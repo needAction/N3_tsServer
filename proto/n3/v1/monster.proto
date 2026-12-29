@@ -36,17 +36,34 @@ message MonsterCommon {
 }
 
 message MonsterStats {
-  string id = 1; // 예: melee, ranged, laser
+  string id = 1; // melee, ranged, laser, charger, grabber
   float max_hp = 2;
   float move_speed_units_per_second = 3;
   float attack_start_range_units = 4;
   optional bool requires_line_of_sight = 5;
   optional bool retreat_when_close = 6;
   MonsterAttack attack = 7;
+  MonsterActions actions = 8;
+}
+
+// 전투 동작 5가지. 종류마다 모두 적는다 (빠지면 메인 서버가 시작되지 않음).
+// 시간·범위·피해는 여기 두지 않고 attack 값을 쓴다. 예: 전조 시간 = windup_seconds, 없으면 tracking_seconds + direction_locked_seconds
+message MonsterActions {
+  MonsterAction idle = 1;          // 대기
+  MonsterAction run = 2;           // 이동·추적
+  MonsterAction warning_signs = 3; // 전조증상: 공격 시작부터 판정(발사) 전까지. 등장 경고(common.spawn_warning_seconds)와 다름
+  MonsterAction attack = 4;        // 공격 판정(발사)과 그 뒤 회복
+  MonsterAction death = 5;         // 사망
+}
+
+message MonsterAction {
+  // Unity Animator 상태 이름. 비어 있으면({}) 아직 정해지지 않음.
+  // attack·warning_signs 는 이어서 재생하는 순서, death 는 쓰러지는 방향에 따라 하나를 고르는 후보 (순서 = DeathIndex)
+  repeated string animations = 1;
 }
 
 message MonsterAttack {
-  string kind = 1; // sector, projectileFan, instantBeam
+  string kind = 1; // sector, projectileFan, instantBeam, charge(돌진), grab(포획)
   float recovery_seconds = 2;
 
   // 여러 종류가 같이 쓰는 값

@@ -216,7 +216,7 @@ describe('플레이어·몬스터 정의 내용 검사', () => {
       await fixture({
         'n3.v1.PlayerDef/a.json': JSON.stringify({ weapons: [{ id: 'rifle' }, { id: 'rifle' }] }),
         'n3.v1.PlayerDef/b.json': JSON.stringify({ weapons: [{ id: 'rifle' }] }),
-        'n3.v1.MonsterDef/m.json': JSON.stringify({ monsters: [{ id: '' }] }),
+        'n3.v1.MonsterDef/m.json': JSON.stringify({ monsters: [{ id: '', actions: { idle: {}, run: {}, warningSigns: {}, attack: {}, death: {} } }] }),
       }),
     );
     assert.equal(problems.length, 3, problems.join('\n'));

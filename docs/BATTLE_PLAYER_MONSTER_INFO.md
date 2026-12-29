@@ -158,7 +158,7 @@ $", 플레이어 {setup.PlayerInfo?.SourceRevision ?? "없음"}, 몬스터 {setu
 | 메시지 | 내용 |
 | --- | --- |
 | `PlayerDef` | `Health` `Movement` `Stamina` `Dash` `WeaponSwitchSeconds` `UnlimitedReserveAmmo` `Weapons`(rifle·shotgun·blade) `FleshPickup` `Revive` `Rage` `TeamDistance` `Ultimate` |
-| `MonsterDef` | `Common`(공통 값) `Monsters`(melee·ranged·laser: 체력, 속도, 사거리, `Attack`) |
+| `MonsterDef` | `Common`(공통 값) `Monsters`(melee·ranged·laser·charger·grabber: 체력, 속도, 사거리, `Attack`, 전투 동작 `Actions`) |
 
 필드별 번호와 형식은 메인 서버 Swagger(`/docs`)의 `POST /internal/battles/setup`에서 볼 수 있습니다.
 

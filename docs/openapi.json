@@ -811,7 +811,7 @@
           "internal"
         ],
         "summary": "[전투 서버] 전투 정보 다시 받기 (예비 경로)",
-        "description": "보통은 방이 시작될 때 메인 서버가 전투 서버 `POST /battles/setup` 으로 같은 `BattleSetup` 을 밀어 넣는다. 이 API 는 전투 서버가 모르는 방으로 입장 요청이 왔을 때(전투 서버 재시작, `BATTLE_SERVER_URL` 을 비운 개발 환경) 쓴다. 받은 쪽은 sha256(map_data) == map_sha256 을 확인한다. 플레이어·몬스터 정의는 맵과 별도로 player_info·monster_info 에 들어 있다.\n\n**전투 정보 구성**\n\n| 필드 | 내용 | 원본 |\n| --- | --- | --- |\n| `map_data`, `map_sha256` | 첫 맵 `stage_01_01` (`n3.v1.MapDefinition` 바이트와 해시) | `content/n3.v1.MapDefinition/` |\n| `stage` | 첫 스테이지의 맵 전부 (`stage_01_01` ~ `stage_01_마지막`)와 다음 스테이지 ID | `content/n3.v1.MapDefinition/` |\n| `player_info` | 플레이어 정의 (`n3.v1.PlayerDef`) | `content/n3.v1.PlayerDef/` |\n| `monster_info` | 몬스터 정의 (`n3.v1.MonsterDef`) | `content/n3.v1.MonsterDef/` |\n\n- `map_sha256` 은 `map_data` 만 확인한다. `stage.maps` 는 맵마다 `map_sha256` 이 따로 있다. `player_info`·`monster_info` 는 콘텐츠가 없거나 이 필드가 생기기 전에 시작된 방이면 없다.\n- 무기·공격 종류마다 다른 값은 optional 이다. 그 종류에 없는 값은 오지 않는다 (0 과 구분).\n\n**응답 예시** (`protoc --decode` 출력 일부, 값은 예시)\n\n```text\nroom_id: \"ROOM_ID\"\nplayer_ids: \"alice\"\nplayer_ids: \"bob\"\nplayer_info {\n  source_revision: \"player-v0.5\"\n  health { max_hp: 100 initial_hp: 100 }\n  weapons { id: \"rifle\" slot: 1 trigger: \"automatic\" damage_per_bullet: 10 }\n}\nmonster_info {\n  source_revision: \"monster-v0.24\"\n  common { spawn_warning_seconds: 0.8 }\n  monsters { id: \"melee\" max_hp: 30 attack { kind: \"sector\" damage_per_hit: 10 } }\n}\n```\n\n**요청 예시** `n3.v1.BattleSetupRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `0a 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleSetupRequest n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3001/internal/battles/setup \\\n  | npx protoc -I proto --decode=n3.v1.BattleSetup n3/v1/internal.proto\n```",
+        "description": "보통은 방이 시작될 때 메인 서버가 전투 서버 `POST /battles/setup` 으로 같은 `BattleSetup` 을 밀어 넣는다. 이 API 는 전투 서버가 모르는 방으로 입장 요청이 왔을 때(전투 서버 재시작, `BATTLE_SERVER_URL` 을 비운 개발 환경) 쓴다. 받은 쪽은 sha256(map_data) == map_sha256 을 확인한다. 플레이어·몬스터 정의는 맵과 별도로 player_info·monster_info 에 들어 있다.\n\n**전투 정보 구성**\n\n| 필드 | 내용 | 원본 |\n| --- | --- | --- |\n| `map_data`, `map_sha256` | 첫 맵 `stage_01_01` (`n3.v1.MapDefinition` 바이트와 해시) | `content/n3.v1.MapDefinition/` |\n| `stage` | 첫 스테이지의 맵 전부 (`stage_01_01` ~ `stage_01_마지막`)와 다음 스테이지 ID | `content/n3.v1.MapDefinition/` |\n| `player_info` | 플레이어 정의 (`n3.v1.PlayerDef`) | `content/n3.v1.PlayerDef/` |\n| `monster_info` | 몬스터 정의 (`n3.v1.MonsterDef`) | `content/n3.v1.MonsterDef/` |\n\n- `map_sha256` 은 `map_data` 만 확인한다. `stage.maps` 는 맵마다 `map_sha256` 이 따로 있다. `player_info`·`monster_info` 는 콘텐츠가 없거나 이 필드가 생기기 전에 시작된 방이면 없다.\n- 무기·공격 종류마다 다른 값은 optional 이다. 그 종류에 없는 값은 오지 않는다 (0 과 구분).\n\n**몬스터 전투 동작** (`monster_info.monsters[].actions`)\n\n| 필드 | 기획 JSON 키 | 뜻 |\n| --- | --- | --- |\n| `idle` | `idle` | 대기 |\n| `run` | `run` | 이동·추적 |\n| `warning_signs` | `warningSigns` | 전조증상. 공격 시작부터 판정(발사) 전까지 |\n| `attack` | `attack` | 공격 판정(발사)과 그 뒤 회복 |\n| `death` | `death` | 사망 |\n\n- 몬스터 종류마다 다섯 동작이 모두 온다. `animations` 가 비어 있으면 아직 정해지지 않은 동작이다.\n- 전조 시간은 `attack.windup_seconds`, 없으면 `attack.tracking_seconds` + `attack.direction_locked_seconds` 다 (여기의 `attack` 은 수치 `MonsterStats.attack`).\n- 전투 서버까지만 전달된다. 클라이언트가 받는 메시지에는 없다.\n\n**응답 예시** (`protoc --decode` 출력 일부, 값은 예시)\n\n```text\nroom_id: \"ROOM_ID\"\nplayer_ids: \"alice\"\nplayer_ids: \"bob\"\nplayer_info {\n  source_revision: \"player-v0.5\"\n  health { max_hp: 100 initial_hp: 100 }\n  weapons { id: \"rifle\" slot: 1 trigger: \"automatic\" damage_per_bullet: 10 }\n}\nmonster_info {\n  source_revision: \"monster-v0.24\"\n  common { spawn_warning_seconds: 0.8 }\n  monsters {\n    id: \"charger\" max_hp: 55\n    attack { kind: \"charge\" damage_per_hit: 14 tracking_seconds: 0.45 direction_locked_seconds: 0.55 }\n    actions {\n      idle { animations: \"Idle\" }\n      run { animations: \"Run\" }\n      warning_signs { animations: \"ChargeStart\" }\n      attack { animations: \"ChargeLoop\" animations: \"Impact\" }\n      death { animations: \"Death01\" animations: \"Death02\" }\n    }\n  }\n}\n```\n\n**요청 예시** `n3.v1.BattleSetupRequest { room_id: \"ROOM_ID\" }`\n\n바이너리(hex, 9 bytes): `0a 07 52 4f 4f 4d 5f 49 44`\n\n```sh\necho 'room_id: \"ROOM_ID\"' \\\n  | npx protoc -I proto --encode=n3.v1.BattleSetupRequest n3/v1/internal.proto \\\n  | curl -sS --data-binary @- -H 'content-type: application/x-protobuf' -H 'x-internal-key: <INTERNAL_API_KEY>' http://localhost:3001/internal/battles/setup \\\n  | npx protoc -I proto --decode=n3.v1.BattleSetup n3/v1/internal.proto\n```",
         "requestBody": {
           "required": true,
           "description": "`n3.v1.BattleSetupRequest` 바이너리",
@@ -2017,7 +2017,7 @@
             "items": {
               "$ref": "#/components/schemas/n3.v1.MonsterStats"
             },
-            "description": "field 4. 종류별 능력치와 공격. id 로 구분"
+            "description": "field 4. 종류별 능력치·공격·전투 동작. id 로 구분"
           }
         },
         "x-protobuf-message": "n3.v1.MonsterDef"
@@ -2095,7 +2095,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "field 1. melee, ranged, laser"
+            "description": "field 1. melee, ranged, laser, charger, grabber"
           },
           "max_hp": {
             "type": "number",
@@ -2124,6 +2124,14 @@
               }
             ],
             "description": "field 7"
+          },
+          "actions": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterActions"
+              }
+            ],
+            "description": "field 8. 전투 동작 5가지: idle, run, warning_signs(전조증상), attack, death. 애니메이션 이름이 비어 있으면 아직 정해지지 않은 값"
           }
         },
         "x-protobuf-message": "n3.v1.MonsterStats"
@@ -2134,7 +2142,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "description": "field 1. sector, projectileFan, instantBeam. 종류에 따라 오는 필드가 다름"
+            "description": "field 1. sector, projectileFan, instantBeam, charge(돌진), grab(포획). 종류에 따라 오는 필드가 다름"
           },
           "recovery_seconds": {
             "type": "number",
@@ -2242,6 +2250,67 @@
           }
         },
         "x-protobuf-message": "n3.v1.MonsterAttack"
+      },
+      "n3.v1.MonsterActions": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MonsterActions` (proto/n3/v1/monster.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "idle": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterAction"
+              }
+            ],
+            "description": "field 1. 대기"
+          },
+          "run": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterAction"
+              }
+            ],
+            "description": "field 2. 이동·추적"
+          },
+          "warning_signs": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterAction"
+              }
+            ],
+            "description": "field 3. 전조증상. 공격 시작부터 판정(발사) 전까지. 등장 경고(MonsterCommon.spawn_warning_seconds)와 다름"
+          },
+          "attack": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterAction"
+              }
+            ],
+            "description": "field 4. 공격 판정(발사)과 그 뒤 회복"
+          },
+          "death": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/n3.v1.MonsterAction"
+              }
+            ],
+            "description": "field 5. 사망"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MonsterActions"
+      },
+      "n3.v1.MonsterAction": {
+        "type": "object",
+        "description": "protobuf message `n3.v1.MonsterAction` (proto/n3/v1/monster.proto). 실제 전송은 이 메시지의 바이너리 인코딩이다.",
+        "properties": {
+          "animations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "field 1. Unity Animator 상태 이름. attack·warning_signs 는 이어서 재생하는 순서, death 는 쓰러지는 방향에 따라 하나를 고르는 후보. 비어 있으면 아직 정해지지 않음"
+          }
+        },
+        "x-protobuf-message": "n3.v1.MonsterAction"
       },
       "n3.v1.StageMaps": {
         "type": "object",

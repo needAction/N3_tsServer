@@ -12,9 +12,13 @@ export function battleDefs(content: ContentSet): { playerInfo?: PlayerDef; monst
   };
 }
 
-/** 내용 검사. 파일이 여러 개면 어느 것을 보낼지 알 수 없고, id 가 비었거나 겹치면 전투 서버가 종류를 구분할 수 없다 */
-export function checkBattleDefs(content: ContentSet): string[] {
+/** 몬스터 전투 동작. 기획에서 정한 5가지 (proto MonsterActions 와 같은 이름) */
+const ACTIONS = ['idle', 'run', 'warningSigns', 'attack', 'death'] as const;
+
+/** 내용 검사. problems 는 시작을 막고, warnings 는 아직 정해지지 않은 값의 알림이다. 파일이 여러 개면 어느 것을 보낼지 알 수 없고, id 가 비었거나 겹치면 전투 서버가 종류를 구분할 수 없다 */
+export function checkBattleDefs(content: ContentSet): { problems: string[]; warnings: string[] } {
   const problems: string[] = [];
+  const warnings: string[] = [];
   const players = content.list(PlayerDefSchema);
   const monsters = content.list(MonsterDefSchema);
 
@@ -28,5 +32,14 @@ export function checkBattleDefs(content: ContentSet): string[] {
   };
   for (const { file, message } of players) checkIds(file, 'weapons', message.weapons.map((w) => w.id));
   for (const { file, message } of monsters) checkIds(file, 'monsters', message.monsters.map((m) => m.id));
-  return problems;
+  for (const { file, message } of monsters) {
+    for (const { id, actions } of message.monsters) {
+      const missing = ACTIONS.filter((name) => !actions?.[name]);
+      if (missing.length > 0) problems.push(`${file}: ${id} 의 actions 에 ${missing.join(', ')} 가 없습니다`);
+      if (ACTIONS.some((name) => actions?.[name]?.animations.some((a) => !a.trim()))) problems.push(`${file}: ${id} 의 actions 에 빈 애니메이션 이름이 있습니다`);
+      const undecided = ACTIONS.filter((name) => actions?.[name]?.animations.length === 0);
+      if (undecided.length > 0) warnings.push(`${file}: ${id} 의 동작 애니메이션이 아직 없습니다 (${undecided.join(', ')})`);
+    }
+  }
+  return { problems, warnings };
 }
