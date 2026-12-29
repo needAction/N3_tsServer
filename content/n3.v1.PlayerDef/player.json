@@ -39,21 +39,21 @@
       "attackIntervalSeconds": 0.10,
       "magazineSize": 30,
       "reloadSeconds": 1.2,
-      "rangeUnits": 24,
-      "projectileSpeedUnitsPerSecond": 36
+      "rangeUnits": 30,
+      "projectileSpeedUnitsPerSecond": 45
     },
     {
       "id": "shotgun",
       "slot": 2,
-      "trigger": "singlePress",
+      "trigger": "automatic",
       "damagePerPellet": 8,
       "pelletsPerShot": 8,
       "spreadFullAngleDegrees": 24,
       "attackIntervalSeconds": 0.60,
       "magazineSize": 6,
       "reloadSeconds": 1.8,
-      "rangeUnits": 12,
-      "projectileSpeedUnitsPerSecond": 36,
+      "rangeUnits": 15,
+      "projectileSpeedUnitsPerSecond": 45,
       "linearFalloffStartUnits": 3,
       "damageMultiplierAtMaxRange": 0.5
     },
