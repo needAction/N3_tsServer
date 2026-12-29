@@ -11,7 +11,7 @@ const { BattlePushError, httpBattleSetupPusher } = await import('../src/battle/s
 const { buildServer } = await import('../src/http/server.js');
 const rooms = await import('../src/matchmaking/rooms.js');
 const { asPlayer } = await import('./helpers/asPlayer.js');
-const { BattleSetupAckSchema, BattleSetupSchema } = await import('../src/generated/n3/v1/internal_pb.js');
+const { BattleSetupAckSchema, BattleSetupSchema, StageMapsSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const { ErrorCode, ErrorResponseSchema } = await import('../src/generated/n3/v1/common_pb.js');
 const { AcceptInviteRequestSchema, InviteRequestSchema, InviteSchema, JoinRoomRequestSchema, RoomSchema, RoomState, SetReadyRequestSchema } =
   await import('../src/generated/n3/v1/room_pb.js');
@@ -68,6 +68,24 @@ describe('httpBattleSetupPusher 응답 처리', () => {
     assert.deepEqual(battle.received[0], setup);
     assert.equal(battle.headers[0].get('x-internal-key'), 'k');
     assert.equal(battle.headers[0].get('content-type'), 'application/x-protobuf');
+  });
+
+  test('스테이지 맵 해시: 다르면 다시 보내고, 맞거나 비어 있으면(예전 전투 서버) 성공', async () => {
+    const base = sampleSetup();
+    const second = new Uint8Array([5, 6]);
+    const setup = create(BattleSetupSchema, {
+      ...base,
+      stage: create(StageMapsSchema, { stageId: 'stage_01', maps: [base.mapData, second].map((mapData, i) => ({ mapId: `stage_01_0${i + 1}`, mapData, mapSha256: sha(mapData) })) }),
+    });
+    const stageAck = (hashes: Uint8Array[]) => () =>
+      new Response(Buffer.from(toBinary(BattleSetupAckSchema, create(BattleSetupAckSchema, { roomId: setup.roomId, mapSha256: setup.mapSha256, stageMapSha256: hashes }))), { status: 200 });
+    const good = setup.stage!.maps.map((m) => sha(m.mapData));
+    const battle = fakeBattleServer([stageAck([good[0], new Uint8Array(32)]), stageAck([good[0]]), stageAck(good)]);
+    await pusher(battle.fetch).push(setup);
+    assert.equal(battle.received.length, 3);
+    const old = fakeBattleServer([honest]);
+    await pusher(old.fetch).push(setup);
+    assert.equal(old.received.length, 1);
   });
 
   test('ack 해시가 다르면(전달 중 손상) 다시 보내고, 맞으면 성공', async () => {

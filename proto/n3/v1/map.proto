@@ -7,7 +7,9 @@ import "google/protobuf/struct.proto";
 option csharp_namespace = "N3.Protocol.V1";
 
 // 맵(스테이지) 데이터. 기획 원본은 content/n3.v1.MapDefinition/<이름>.json (이 메시지의 Protobuf JSON 형식, 파일 하나 = MapDefinition 하나).
-// 전달 경로: 메인 서버(시작 시 콘텐츠 읽음, 방 시작 시 맵 선택) -> 전투 서버로 밀어 넣음(BattleSetup.map_data) -> 클라이언트(BattleStart.map_data).
+// 전달 경로: 메인 서버(시작 시 콘텐츠 읽음) -> 전투 서버(BattleSetup, 씬 전환 때 /internal/battles/stage) -> 클라이언트(BattleStart.map_data).
+// 파일 이름 = 맵 ID: stage_<스테이지>_<방> (예: stage_01_02), 마지막은 stage_boss. 스테이지 번호가 바뀌면 씬이 바뀐다.
+// 내용 형식은 두 가지다: 상세 형식(1~20번 필드, 지금은 stage_01_01), 간단 형식({ "map": { ... } }, 21번 필드).
 // 필드 이름은 기획 JSON 키와 같다 (lowerCamelCase: map_id -> mapId). 없는 키·틀린 형식이 있으면 메인 서버가 시작되지 않는다.
 // 기준: GRAFTWAKE_1-1_Runtime_DESIGN_PROPOSAL_v08.json (2026-12-11 확정).
 // - 값이 정해지지 않아 null 인 항목: 문자열은 "", 숫자는 optional(없음), 구조가 정해지지 않은 항목은 google.protobuf.Value.
@@ -17,7 +19,7 @@ option csharp_namespace = "N3.Protocol.V1";
 message MapDefinition {
   string schema_version = 1; // 예: design_proposal_0.8
   string status = 2;
-  string map_id = 3; // 예: stage_01_01
+  string map_id = 3; // 예: stage_01_01. 간단 형식은 메인 서버가 보낼 때 map.map_id 값으로 채운다
   string time_basis = 4; // 예: real_seconds
   float start_delay_seconds = 5;
   float inter_wave_delay_seconds = 6;
@@ -35,6 +37,57 @@ message MapDefinition {
   KillCreditPolicy kill_credit_policy = 18;
   AudioTransitionProfiles audio_transition_profiles = 19;
   CampaignRoute campaign_route = 20;
+  MapInfo map = 21; // 간단 형식. 상세 형식이면 없음
+}
+
+// ── 간단 형식 ({ "map": { ... } }) ──
+
+message MapInfo {
+  string map_id = 1; // 예: stage_01_02
+  string map_name = 2; // 표시 이름. 예: 1-2
+  uint32 wave_count = 3; // waves 개수와 같다
+  MapBgm bgm = 4;
+  repeated MapChange map_changes = 5; // 웨이브 진행에 따른 맵 변화
+  repeated MapWave waves = 6;
+}
+
+// 동시에 재생하는 BGM 트랙 묶음
+message MapBgm {
+  repeated MapBgmTrack list = 1;
+}
+
+message MapBgmTrack {
+  string address = 1; // Addressables 주소
+}
+
+// wave_number 웨이브의 timing 시점에 target_name 오브젝트에 action 적용
+message MapChange {
+  uint32 wave_number = 1;
+  string timing = 2; // 예: waveStart
+  string action = 3; // 예: enable, disable
+  string target_name = 4; // 씬 오브젝트 이름
+}
+
+message MapWave {
+  uint32 wave_number = 1;
+  repeated MapMonsterSpawn monsters = 2;
+  repeated MapItemGroup items = 3;
+}
+
+message MapMonsterSpawn {
+  string monster_type = 1; // MonsterDef.monsters 의 id. 예: melee, ranged, laser, charger, grabber
+  uint32 spawn_count = 2;
+  string anchor_name = 3; // 씬 앵커 오브젝트 이름
+}
+
+message MapItemGroup {
+  string item_type = 1; // 예: health_pack
+  repeated MapItemSpawn spawns = 2;
+}
+
+message MapItemSpawn {
+  string anchor_name = 1;
+  uint32 spawn_count = 2;
 }
 
 // ── 일반 웨이브 스폰 ──

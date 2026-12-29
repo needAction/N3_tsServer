@@ -1,6 +1,6 @@
 # 기획 콘텐츠 (JSON)
 
-메인 서버가 **시작할 때 한 번 읽는** 기획 데이터입니다. 방이 시작되면 메인 서버가 시드로 맵 하나를 골라 `MapDefinition` 바이트와 sha256 을 전투 서버로 밀어 넣습니다 (`BattleSetup`).
+메인 서버가 **시작할 때 한 번 읽는** 기획 데이터입니다. 방이 시작되면 메인 서버가 첫 스테이지의 맵 전부를 `MapDefinition` 바이트와 sha256 으로 전투 서버에 밀어 넣고(`BattleSetup`), 씬이 바뀔 때 다음 스테이지의 맵 전부를 줍니다.
 
 ## 규칙
 
@@ -24,6 +24,14 @@ content/
 ### 맵(`n3.v1.MapDefinition`) 내용 검사
 
 형식 검사 다음에 맵 내용을 확인합니다 (`src/content/mapCheck.ts`).
+
+**파일 이름 규칙** (하나라도 어긋나면 서버가 시작되지 않습니다)
+
+- `stage_<스테이지 2자리>_<방 2자리>.json` (예: `stage_01_02.json`), 마지막 스테이지는 `stage_boss.json`. 파일 이름과 안의 `mapId`가 같아야 합니다.
+- 스테이지와 방 번호는 `01`부터 빠짐없이 이어져야 합니다. `stage_boss`는 항상 맨 뒤이고 없어도 됩니다.
+- 앞의 번호(스테이지)가 바뀌면 씬이 바뀝니다. 파일을 추가하면 서버 코드를 고치지 않아도 순서에 들어갑니다.
+
+**내용 형식은 두 가지**입니다. 상세 형식(지금 `stage_01_01`)은 아래 표를, 간단 형식(`{ "map": { ... } }`, 나머지 파일)은 다음을 확인합니다: `waveCount`와 웨이브 개수, 웨이브 번호 순서, 웨이브마다 몬스터가 있음, `spawnCount` 1 이상, `anchorName` 있음, `monsterType`이 `monster.json`의 `id`에 있음.
 
 | 구분 | 항목 | 결과 |
 | --- | --- | --- |
@@ -58,9 +66,9 @@ content/
 
 | 폴더 | 내용 |
 | --- | --- |
-| `n3.v1.MapDefinition/` | 맵(스테이지) 데이터. 구조는 `proto/n3/v1/map.proto`. 방이 시작되면 시드로 하나를 골라 내부 API로 전투 서버에 보냄 |
+| `n3.v1.MapDefinition/` | 맵(스테이지) 데이터. 구조는 `proto/n3/v1/map.proto`. 스테이지(씬) 단위로 묶어 내부 API로 전투 서버에 보냄 |
 | `n3.v1.PlayerDef/` | 플레이어 정의(체력·이동·무기 등). 구조는 `proto/n3/v1/player.proto`. `BattleSetup.player_info`로 보냄 |
 | `n3.v1.MonsterDef/` | 몬스터 정의(공통 값·종류별 능력치·공격). 구조는 `proto/n3/v1/monster.proto`. `BattleSetup.monster_info`로 보냄 |
 
-- `GRAFTWAKE_Map_Test.json`은 내부 API 전달 확인용 **테스트 데이터**입니다. 기획 확정 데이터가 오면 교체합니다.
-- 전달 확인 테스트: `test/mapContent.test.ts` (방 시작 → `/internal/battles/setup` 응답의 맵이 원본과 같은지)
+- `stage_boss.json`은 아직 없습니다. 지금은 `stage_02`가 마지막 스테이지입니다.
+- 전달 확인 테스트: `test/mapContent.test.ts` (방 시작 → 마지막 스테이지까지 받은 맵이 원본과 같은지)

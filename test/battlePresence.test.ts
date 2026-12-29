@@ -21,7 +21,7 @@ function battle() {
   const now = Date.now();
   rooms.restoreStartedRoom({
     roomId: 'battle', roomNo: 1, hostId: 'host', playerIds: ['host', 'guest'],
-    seed: 1, map: undefined, startedAt: now,
+    seed: 1, maps: [], startedAt: now,
   });
   return now;
 }

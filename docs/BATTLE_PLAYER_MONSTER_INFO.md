@@ -197,7 +197,7 @@ sequenceDiagram
     I->>C: loadContent (시작할 때 한 번)
     C->>C: checkMaps, checkBattleDefs
     Note over R: 방장이 시작
-    R->>R: generateMap(시드), battleDefs(content)
+    R->>R: battleMaps(), battleDefs(content)
     R->>P: toBattleSetup(room)
     P->>B: POST /battles/setup
     B-->>P: 200 ack (맵 해시)
@@ -238,7 +238,7 @@ sequenceDiagram
 | 문제 | 내용 | 대응 |
 | --- | --- | --- |
 | **이동 속도 값이 서로 다름** | 전투 서버 빌드 안의 값과 `content/`의 값이 다릅니다 (4.1) | 전투 서버가 전달받은 값을 쓰기 전에 기획에 확인 |
-| 1-2 맵을 메인 서버가 보내야 할 때 | `GRAFTWAKE_stage_01_02.json`은 `MapDefinition`이 아니라 전투 서버의 방 웨이브 형식(`StageMapJson`)이라 메인 서버가 시작되지 않았고, 2026-12-21에 `content/`에서 삭제했습니다. 전투 서버는 같은 내용의 파일을 빌드 안(`Resources/Balance/stage_01_02.json`)에서 읽으므로 전투에는 영향이 없습니다 | 메인 서버가 보내야 하면 `MapDefinition` 형식으로 다시 만들거나 별도 메시지를 정의. 같은 파일을 다시 넣으면 서버가 시작되지 않음 |
+| (해결됨, 2026-12-29: `MapDefinition.map`으로 간단 형식을 읽고 메인 서버가 보냄. [BATTLE_STAGE_MAPS.md](BATTLE_STAGE_MAPS.md)) 1-2 맵을 메인 서버가 보내야 할 때 | `GRAFTWAKE_stage_01_02.json`은 `MapDefinition`이 아니라 전투 서버의 방 웨이브 형식(`StageMapJson`)이라 메인 서버가 시작되지 않았고, 2026-12-21에 `content/`에서 삭제했습니다. 전투 서버는 같은 내용의 파일을 빌드 안(`Resources/Balance/stage_01_02.json`)에서 읽으므로 전투에는 영향이 없습니다 | 메인 서버가 보내야 하면 `MapDefinition` 형식으로 다시 만들거나 별도 메시지를 정의. 같은 파일을 다시 넣으면 서버가 시작되지 않음 |
 | 기획이 새 키를 추가 | proto에 없는 키면 서버가 시작되지 않습니다 | 해당 `.proto`에 필드를 추가하고 `npm run proto` 실행. 이미 쓰는 필드 번호는 바꾸지 않기 |
 | ack는 맵만 확인 | `map_sha256`은 맵만 확인합니다. 플레이어·몬스터를 제대로 읽었는지는 ack로 알 수 없습니다 | 필요하면 전투 서버에서 null과 값을 검사해 400으로 거절 |
 | 이 기능 배포 전에 시작된 방 | 저장된 정의가 없어 두 필드가 비어 있습니다 | 전투 서버에서 null 처리. 최대 1시간 뒤 사라짐 |

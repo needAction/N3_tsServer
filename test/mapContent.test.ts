@@ -16,7 +16,7 @@ const { loadContent, setContent } = await import('../src/content/store.js');
 const { buildInternalServer, buildServer } = await import('../src/http/server.js');
 const { asPlayer } = await import('./helpers/asPlayer.js');
 const { JoinRoomRequestSchema, SetReadyRequestSchema, RoomSchema } = await import('../src/generated/n3/v1/room_pb.js');
-const { BattleSetupRequestSchema, BattleSetupSchema } = await import('../src/generated/n3/v1/internal_pb.js');
+const { BattleSetupRequestSchema, BattleSetupSchema, BattleStageRequestSchema, StageMapsSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 const { MapDefinitionSchema } = await import('../src/generated/n3/v1/map_pb.js');
 
 const app = buildServer();
@@ -68,12 +68,41 @@ test('방 시작 시 콘텐츠 맵·시드·방 번호·참가자가 내부 API�
   assert.ok(setup.startedAtMs > 0n);
   // 받은 바이트로 다시 계산한 해시가 같아야 한다 (전투 서버가 하는 확인)
   assert.ok(createHash('sha256').update(setup.mapData).digest().equals(Buffer.from(setup.mapSha256)), 'map_sha256 이 map_data 와 맞지 않습니다');
-  // 콘텐츠 맵 중 하나가 바뀌지 않고 그대로 와야 한다
-  const map = fromBinary(MapDefinitionSchema, setup.mapData);
-  const source = maps.find((entry) => entry.message.mapId === map.mapId)?.message;
-  assert.ok(source, `알 수 없는 맵: ${map.mapId}`);
-  // 보낸 바이트가 콘텐츠를 직렬화한 바이트와 같아야 한다 (float 필드는 직렬화 때 float32 로 반올림되므로 메시지끼리가 아니라 바이트로 비교)
-  assert.ok(Buffer.from(toBinary(MapDefinitionSchema, source)).equals(Buffer.from(setup.mapData)), '전달된 맵이 콘텐츠와 다릅니다');
+  // 입장: 첫 스테이지의 맵 전부. map_data 는 그 첫 맵
+  assert.equal(setup.stage?.stageId, 'stage_01');
+  assert.deepEqual(setup.stage.maps[0].mapData, setup.mapData);
+
+  // 씬 전환: next_stage_id 가 빌 때까지 다음 스테이지를 받는다
+  const fetchStage = async (stageId: string) =>
+    fromBinary(StageMapsSchema, await post('/internal/battles/stage', BattleStageRequestSchema, { roomId: room.roomId, stageId }, { 'x-internal-key': process.env.INTERNAL_API_KEY! }));
+  const stages = [setup.stage];
+  while (stages.at(-1)!.nextStageId) {
+    const stage = await fetchStage(stages.at(-1)!.nextStageId);
+    assert.equal(stage.stageId, stages.at(-1)!.nextStageId);
+    stages.push(stage);
+  }
+  // 스테이지마다 자기 맵만 순서대로 오고, 합치면 콘텐츠 전체다 (파일 이름순 = 진행 순서)
+  for (const stage of stages) assert.ok(stage.maps.every((m) => m.mapId === stage.stageId || m.mapId.startsWith(`${stage.stageId}_`)));
+  const received = stages.flatMap((s) => s.maps);
+  assert.deepEqual(received.map((m) => m.mapId), maps.map((e) => e.name));
+  for (const [i, m] of received.entries()) {
+    assert.ok(createHash('sha256').update(m.mapData).digest().equals(Buffer.from(m.mapSha256)));
+    assert.equal(fromBinary(MapDefinitionSchema, m.mapData).mapId, m.mapId, '간단 형식도 최상위 map_id 가 채워져야 합니다');
+    // 콘텐츠와 바이트로 비교한다 (float 필드는 직렬화 때 float32 로 반올림됨)
+    const source = toBinary(MapDefinitionSchema, { ...maps[i].message, mapId: m.mapId });
+    assert.ok(Buffer.from(source).equals(Buffer.from(m.mapData)), `${m.mapId}: 전달된 맵이 콘텐츠와 다릅니다`);
+  }
+
+  // 없는 스테이지 400, 없는 방 404, 내부 키 없음 401
+  const status = async (body: { roomId: string; stageId: string }, key = process.env.INTERNAL_API_KEY!) =>
+    (await internalApp.inject({
+      method: 'POST', url: '/internal/battles/stage', headers: { 'content-type': 'application/x-protobuf', 'x-internal-key': key },
+      payload: Buffer.from(toBinary(BattleStageRequestSchema, create(BattleStageRequestSchema, body))),
+    })).statusCode;
+  assert.equal(await status({ roomId: room.roomId, stageId: 'stage_99' }), 400);
+  assert.equal(await status({ roomId: room.roomId, stageId: '' }), 400);
+  assert.equal(await status({ roomId: 'none', stageId: 'stage_02' }), 404);
+  assert.equal(await status({ roomId: room.roomId, stageId: 'stage_02' }, 'wrong'), 401);
 });
 
 test('기획 맵 JSON 의 값이 MapDefinition 으로 빠짐없이 읽힌다 (null·기본값 제외)', async () => {

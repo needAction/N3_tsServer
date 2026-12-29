@@ -1,5 +1,6 @@
 import type { Value } from '@bufbuild/protobuf/wkt';
-import type { MapDefinition } from '../generated/n3/v1/map_pb.js';
+import type { MapDefinition, MapInfo } from '../generated/n3/v1/map_pb.js';
+import { comparePosition, mapIdOf, parseMapId, type MapPosition } from './stages.js';
 
 // 맵 콘텐츠(n3.v1.MapDefinition) 내용 검사. 서버 시작·npm run content:check 때 형식 검사(fromJson) 다음에 돈다.
 // - 오류(problems): 지금 값으로 전투가 틀어지는 것. 서버가 시작되지 않는다
@@ -20,19 +21,36 @@ export interface CheckResult {
   warnings: string[];
 }
 
-export function checkMaps(entries: readonly MapCheckEntry[]): CheckResult {
+/** monsterIds: MonsterDef 에 있는 몬스터 id. 정의 파일이 없으면 undefined (종류 확인을 건너뜀) */
+export function checkMaps(entries: readonly MapCheckEntry[], monsterIds?: ReadonlySet<string>): CheckResult {
   const problems: string[] = [];
   const warnings: string[] = [];
 
   const filesById = new Map<string, string[]>();
+  const positions: MapPosition[] = [];
   for (const { file, message } of entries) {
     const error = (text: string) => problems.push(`${file}: ${text}`);
     const warn = (text: string) => warnings.push(`${file}: ${text}`);
 
     // ── 맵 ID ──
-    const mapId = message.mapId.trim();
+    const mapId = mapIdOf(message);
     if (!mapId) error('mapId 가 비어 있습니다 (전투 서버가 이 맵을 거절합니다)');
-    else filesById.set(mapId, [...(filesById.get(mapId) ?? []), file]);
+    else {
+      const seen = filesById.get(mapId) ?? [];
+      filesById.set(mapId, [...seen, file]);
+      const position = parseMapId(mapId);
+      if (!position) error(`mapId ${mapId} 가 규칙과 다릅니다 (stage_01_01 형식 또는 stage_boss)`);
+      else if (seen.length === 0) positions.push(position);
+      const name = file.slice(file.lastIndexOf('/') + 1).replace(/\.json$/, '');
+      if (name !== mapId) error(`파일 이름이 mapId(${mapId}) 와 다릅니다`);
+    }
+
+    // 간단 형식({ "map": ... })은 상세 형식의 배치·정책 항목이 없어 웨이브만 본다
+    if (message.map) {
+      if (message.mapId && message.mapId !== message.map.mapId) error(`mapId(${message.mapId}) 와 map.mapId(${message.map.mapId}) 가 다릅니다`);
+      checkMapInfo(message.map, monsterIds, error);
+      continue;
+    }
     const meta = message.guideReview?.mapMetadata;
     const metaId = meta?.mapId?.value.trim();
     if (mapId && metaId && metaId !== mapId) error(`guideReview.mapMetadata.mapId(${metaId}) 가 mapId(${mapId}) 와 다릅니다`);
@@ -105,7 +123,44 @@ export function checkMaps(entries: readonly MapCheckEntry[]): CheckResult {
   for (const [id, files] of filesById) {
     if (files.length > 1) problems.push(`mapId ${id} 가 여러 파일에 있습니다: ${files.join(', ')}`);
   }
+  problems.push(...checkOrder(positions));
   return { problems, warnings };
+}
+
+function checkMapInfo(map: MapInfo, monsterIds: ReadonlySet<string> | undefined, error: (text: string) => void): void {
+  if (map.waves.length === 0) error('map.waves 가 비어 있습니다');
+  if (map.waveCount !== map.waves.length) error(`map.waveCount ${map.waveCount} 와 waves ${map.waves.length}개가 다릅니다`);
+  map.waves.forEach((wave, i) => {
+    const at = `map.waves[${i}]`;
+    if (wave.waveNumber !== i + 1) error(`${at}.waveNumber 가 ${wave.waveNumber} 입니다 (1부터 차례로 ${i + 1} 이어야 함)`);
+    if (wave.monsters.length === 0) error(`${at}.monsters 가 비어 있습니다`);
+    wave.monsters.forEach((spawn, j) => {
+      if (spawn.spawnCount === 0) error(`${at}.monsters[${j}].spawnCount 가 0 입니다`);
+      if (!spawn.anchorName.trim()) error(`${at}.monsters[${j}].anchorName 이 비어 있습니다`);
+      if (!spawn.monsterType.trim() || (monsterIds && !monsterIds.has(spawn.monsterType)))
+        error(`${at}.monsters[${j}].monsterType(${spawn.monsterType}) 이 몬스터 정의(n3.v1.MonsterDef)에 없습니다`);
+    });
+  });
+}
+
+/** 스테이지와 방 번호는 1부터 빠짐없이 이어져야 한다 (중간 파일이 빠지면 그 방을 건너뛰게 됨) */
+function checkOrder(positions: readonly MapPosition[]): string[] {
+  const problems: string[] = [];
+  let stage = 0;
+  let room = 0;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  for (const p of [...positions].sort(comparePosition)) {
+    if (p.stage === Infinity) {
+      if (stage === 0) problems.push('stage_boss 앞에 stage_01_01 이 없습니다');
+      continue;
+    }
+    const next = p.stage === stage ? [stage, room + 1] : [stage + 1, 1];
+    if (p.stage !== next[0] || p.room !== next[1])
+      problems.push(`맵 번호가 이어지지 않습니다: ${p.stageId}_${pad(p.room)} 앞에 stage_${pad(next[0])}_${pad(next[1])} 이 없습니다`);
+    stage = p.stage;
+    room = p.room;
+  }
+  return problems;
 }
 
 /** 값이 없거나 null 인 google.protobuf.Value */

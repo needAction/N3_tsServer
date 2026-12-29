@@ -2,9 +2,9 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../../config/index.js';
 import { ErrorCode, ErrorResponseSchema } from '../../generated/n3/v1/common_pb.js';
-import { BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema, BattlePresenceSchema, BattlePresencePhase } from '../../generated/n3/v1/internal_pb.js';
+import { BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema, BattleStageRequestSchema, StageMapsSchema, BattlePresenceSchema, BattlePresencePhase } from '../../generated/n3/v1/internal_pb.js';
 import { abortBattle, saveBattleResult } from '../../matchmaking/battleResults.js';
-import { getStartedRoom, toBattleSetup, reportBattlePresence, MatchError } from '../../matchmaking/rooms.js';
+import { getBattleStage, getStartedRoom, toBattleSetup, reportBattlePresence, MatchError } from '../../matchmaking/rooms.js';
 import { protoRoute, sendProto } from '../protobuf.js';
 
 function isValidKey(key: unknown): boolean {
@@ -34,6 +34,13 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
   protoRoute(app, { path: '/battles/setup', request: BattleSetupRequestSchema, response: BattleSetupSchema }, ({ roomId }) =>
     toBattleSetup(getStartedRoom(roomId)),
   );
+
+  // 씬 전환: 다음 스테이지(02_01 ~ 02_마지막, ..., stage_boss)의 맵 전부. 첫 스테이지는 전투 정보(BattleSetup.stage)에 들어 있다
+  protoRoute(app, { path: '/battles/stage', request: BattleStageRequestSchema, response: StageMapsSchema }, ({ roomId, stageId }) => {
+    const stage = getBattleStage(roomId, stageId);
+    app.log.info({ roomId, stageId, maps: stage.maps.map((m) => m.mapId).join(','), next: stage.nextStageId || '없음' }, '스테이지 맵 전달');
+    return stage;
+  });
 
   // 전투 서버가 준비·진행 상태를 보고하며, 수신 시각을 전투 생존 기준으로 사용합니다.
   protoRoute(app, { path: '/battles/presence', request: BattlePresenceSchema }, ({ roomId, phase }) => {

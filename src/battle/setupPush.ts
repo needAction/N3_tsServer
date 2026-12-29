@@ -46,7 +46,7 @@ export const DEFAULT_PUSH_RETRY_DELAYS_MS = [300, 1000];
 
 /**
  * HTTP 로 밀어 넣는다. 응답별 처리
- * - 200 + ack(room_id·map_sha256 일치): 성공
+ * - 200 + ack(room_id·map_sha256·stage_map_sha256 일치): 성공
  * - 200 인데 ack 를 읽을 수 없거나 값이 다름: 전달 중 손상으로 보고 재시도
  * - 연결 실패·시간 초과·429·5xx: 재시도
  * - 400(전투 서버가 데이터 확인 실패), 401(내부 키 불일치), 409(같은 방이 다른 내용으로 이미 진행 중), 그 밖: 바로 실패
@@ -83,6 +83,13 @@ export function httpBattleSetupPusher(options: HttpPusherOptions): BattleSetupPu
       }
       if (ack.roomId !== setup.roomId) throw new BattlePushError(`ack room_id 다름 (${ack.roomId})`, true);
       if (!sameBytes(ack.mapSha256, setup.mapSha256)) throw new BattlePushError('ack map_sha256 다름 (전달 중 맵 데이터 손상)', true);
+      // stage 를 읽지 않는 예전 전투 서버는 비워서 답한다. 그때는 첫 맵만 확인된 상태로 시작한다
+      const sent = setup.stage?.maps ?? [];
+      const got = ack.stageMapSha256;
+      if (got.length > 0 && (got.length !== sent.length || !got.every((hash, i) => sameBytes(hash, sent[i].mapSha256))))
+        throw new BattlePushError('ack stage_map_sha256 다름 (전달 중 스테이지 맵 데이터 손상)', true);
+      if (got.length === 0 && sent.length > 1)
+        log.warn({ roomId: setup.roomId, stageId: setup.stage?.stageId, maps: sent.length }, '전투 서버가 스테이지 맵을 확인하지 않음 (stage 를 읽지 않는 버전). 첫 맵만 확인됨');
       return;
     }
 
@@ -102,6 +109,7 @@ export function httpBattleSetupPusher(options: HttpPusherOptions): BattleSetupPu
         players: setup.playerIds.join(','),
         bytes: body.length,
         mapSha256: Buffer.from(setup.mapSha256).toString('hex').slice(0, 16),
+        stageMaps: setup.stage?.maps.map((m) => m.mapId).join(',') ?? '없음',
         // 함께 보낸 플레이어·몬스터 정의의 기획 버전 (없으면 '없음')
         playerInfo: setup.playerInfo?.sourceRevision ?? '없음',
         monsterInfo: setup.monsterInfo?.sourceRevision ?? '없음',

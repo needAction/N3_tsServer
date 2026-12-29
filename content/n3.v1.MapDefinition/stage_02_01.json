@@ -1,0 +1,142 @@
+{
+  "map": {
+    "mapId": "stage_02_01",
+    "mapName": "2-1",
+    "waveCount": 3,
+    "bgm": {
+      "list": [
+        {
+          "address": "BGM_Stage01_Guitar1"
+        },
+        {
+          "address": "BGM_Stage01_Drums1"
+        },
+        {
+          "address": "BGM_Stage01_Bass"
+        },
+        {
+          "address": "BGM_Stage01_Drums2"
+        },
+        {
+          "address": "BGM_Stage01_Guitar2"
+        }
+      ]
+    },
+    "mapChanges": [],
+    "waves": [
+      {
+        "waveNumber": 1,
+        "monsters": [
+          {
+            "monsterType": "melee",
+            "spawnCount": 27,
+            "anchorName": "MonsterSpawn_West"
+          },
+          {
+            "monsterType": "melee",
+            "spawnCount": 27,
+            "anchorName": "MonsterSpawn_East"
+          },
+          {
+            "monsterType": "ranged",
+            "spawnCount": 8,
+            "anchorName": "MonsterSpawn_NorthWest"
+          },
+          {
+            "monsterType": "ranged",
+            "spawnCount": 8,
+            "anchorName": "MonsterSpawn_NorthEast"
+          },
+          {
+            "monsterType": "laser",
+            "spawnCount": 1,
+            "anchorName": "MonsterSpawn_North"
+          },
+          {
+            "monsterType": "charger",
+            "spawnCount": 1,
+            "anchorName": "MonsterSpawn_West"
+          }
+        ],
+        "items": []
+      },
+      {
+        "waveNumber": 2,
+        "monsters": [
+          {
+            "monsterType": "melee",
+            "spawnCount": 30,
+            "anchorName": "MonsterSpawn_West"
+          },
+          {
+            "monsterType": "melee",
+            "spawnCount": 30,
+            "anchorName": "MonsterSpawn_East"
+          },
+          {
+            "monsterType": "ranged",
+            "spawnCount": 9,
+            "anchorName": "MonsterSpawn_NorthWest"
+          },
+          {
+            "monsterType": "ranged",
+            "spawnCount": 9,
+            "anchorName": "MonsterSpawn_NorthEast"
+          },
+          {
+            "monsterType": "laser",
+            "spawnCount": 3,
+            "anchorName": "MonsterSpawn_North"
+          },
+          {
+            "monsterType": "charger",
+            "spawnCount": 3,
+            "anchorName": "MonsterSpawn_East"
+          }
+        ],
+        "items": []
+      },
+      {
+        "waveNumber": 3,
+        "monsters": [
+          {
+            "monsterType": "melee",
+            "spawnCount": 33,
+            "anchorName": "MonsterSpawn_West"
+          },
+          {
+            "monsterType": "melee",
+            "spawnCount": 33,
+            "anchorName": "MonsterSpawn_East"
+          },
+          {
+            "monsterType": "ranged",
+            "spawnCount": 9,
+            "anchorName": "MonsterSpawn_NorthWest"
+          },
+          {
+            "monsterType": "ranged",
+            "spawnCount": 9,
+            "anchorName": "MonsterSpawn_NorthEast"
+          },
+          {
+            "monsterType": "laser",
+            "spawnCount": 4,
+            "anchorName": "MonsterSpawn_North"
+          },
+          {
+            "monsterType": "charger",
+            "spawnCount": 4,
+            "anchorName": "MonsterSpawn_West"
+          },
+          {
+            "monsterType": "charger",
+            "spawnCount": 4,
+            "anchorName": "MonsterSpawn_East"
+          }
+        ],
+        "items": []
+      }
+    ]
+  }
+}

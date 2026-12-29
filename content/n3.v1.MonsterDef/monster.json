@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceRevision": "monster-v0.24-spawn01",
+  "sourceRevision": "monster-v0.24-spawn01-stage02-v02",
   "common": {
     "contactDamage": 0,
     "targetCompareIntervalSeconds": 0.25,
@@ -11,7 +11,10 @@
     "preferredSeparationUnits": 0.8,
     "spawnWarningSeconds": 0.8,
     "spawnPlayerClearanceUnits": 3.0,
-    "spawnFallbackRadiiUnits": [3.5, 5.5],
+    "spawnFallbackRadiiUnits": [
+      3.5,
+      5.5
+    ],
     "spawnFallbackDirections": 8,
     "spawnRetrySeconds": 0.2,
     "invulnerableDuringEmergence": true,
@@ -85,6 +88,47 @@
         "blockableByBlade": false,
         "recoverySeconds": 1,
         "minFireToFireSeconds": 4.5
+      }
+    },
+    {
+      "id": "charger",
+      "maxHp": 55,
+      "moveSpeedUnitsPerSecond": 4.8,
+      "attackStartRangeUnits": 9,
+      "requiresLineOfSight": true,
+      "attack": {
+        "kind": "charge",
+        "damagePerHit": 14,
+        "trackingSeconds": 0.45,
+        "directionLockedSeconds": 0.55,
+        "speedUnitsPerSecond": 16,
+        "rangeUnits": 10,
+        "radiusUnits": 0.65,
+        "activeSeconds": 0.625,
+        "maxHitsPerPlayer": 1,
+        "blockedByCover": true,
+        "blockableByBlade": false,
+        "recoverySeconds": 1.35,
+        "minWindupStartToStartSeconds": 4.8
+      }
+    },
+    {
+      "id": "grabber",
+      "maxHp": 65,
+      "moveSpeedUnitsPerSecond": 3.5,
+      "attackStartRangeUnits": 20,
+      "requiresLineOfSight": true,
+      "attack": {
+        "kind": "grab",
+        "damagePerHit": 5,
+        "trackingSeconds": 0.8,
+        "directionLockedSeconds": 0.4,
+        "speedUnitsPerSecond": 35,
+        "rangeUnits": 20,
+        "blockedByCover": true,
+        "maxHitsPerPlayer": 1,
+        "recoverySeconds": 0.5,
+        "minWindupStartToStartSeconds": 7
       }
     }
   ]

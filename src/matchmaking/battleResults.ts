@@ -7,7 +7,7 @@ export interface BattleResultDoc {
   _id: string; // roomId. 같은 방의 결과는 한 건만 저장된다 (동시 보고도 _id 중복으로 막힘)
   playerIds: string[];
   winnerIds: string[]; // 비어 있으면 무승부
-  seed: number; // 맵 선택·전투 무작위 요소에 쓴 시드 (버그 재현 시 같은 판을 다시 만들 수 있도록 보관)
+  seed: number; // 전투 무작위 요소에 쓴 시드 (버그 재현 시 같은 판을 다시 만들 수 있도록 보관)
   mapId: string;
   startedAt: Date;
   finishedAt: Date;
@@ -50,7 +50,7 @@ export async function saveBattleResult(
       playerIds: room.playerIds,
       winnerIds,
       seed: room.seed,
-      mapId: room.map?.mapId ?? '',
+      mapId: room.maps[0]?.mapId ?? '',
       startedAt: new Date(room.startedAt),
       finishedAt: new Date(),
     });
@@ -98,7 +98,7 @@ export async function abortBattle(roomId: string, reason: BattleAbortReason, det
     return;
   }
   console.warn(
-    `[battleResults] 전투 무산: 방 ${room.roomId} #${room.roomNo}, 맵 ${room.map?.mapId ?? ''}, 참가자 ${room.playerIds.join(', ')}, ` +
+    `[battleResults] 전투 무산: 방 ${room.roomId} #${room.roomNo}, 맵 ${room.maps[0]?.mapId ?? ''}, 참가자 ${room.playerIds.join(', ')}, ` +
       `사유 ${BattleAbortReason[reason]}${text ? ` (${text})` : ''}. 전적 없이 방을 지웁니다.`,
   );
   finishRoom(room);

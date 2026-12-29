@@ -10,15 +10,16 @@ import { BATTLE_TIMEOUT_MS, restoreStartedRoom, type Room, type StartedRoomStore
 // 메인 서버를 다시 시작해도 전투 서버의 setup·결과 보고가 이어지게 한다 (docs/DEPLOYMENT.md 3.1).
 // - 방이 시작될 때 저장, 결과가 저장되면 삭제
 // - 결과가 오지 않으면 expiresAt(시작 + 1시간)에 MongoDB 가 자동 삭제 (TTL 인덱스)
-// - 맵은 전투 서버에 보낸 MapDefinition 바이트 그대로 저장한다. 다시 읽어도 바이트·sha256 이 같아 전투 서버가 같은 맵으로 확인한다
+// - 맵은 모든 스테이지를 전투 서버에 보내는 MapDefinition 바이트 그대로 저장한다. 다시 읽어도 바이트·sha256 이 같아 전투 서버가 같은 맵으로 확인한다
 export interface StartedRoomDoc {
   _id: string; // roomId
   roomNo: number;
   hostId: string;
   playerIds: string[];
   seed: number; // 전투 서버에 보낸 시드. 결과 저장(battle_results) 때 함께 남긴다
-  mapId: string;
-  mapData: Binary; // n3.v1.MapDefinition 바이트
+  maps?: { mapId: string; data: Binary }[]; // 진행 순서. data = n3.v1.MapDefinition 바이트. 이 필드가 생기기 전에 저장된 방이면 없음
+  mapId?: string; // 예전 형식 (맵 하나). 읽기만 한다
+  mapData?: Binary;
   playerInfo?: Binary; // n3.v1.PlayerDef 바이트. 콘텐츠가 없거나 이 필드가 생기기 전에 저장된 방이면 없음
   monsterInfo?: Binary; // n3.v1.MonsterDef 바이트. 위와 같음
   startedAt: Date;
@@ -38,8 +39,7 @@ export function mongoStartedRoomStore(rooms: () => Collection<StartedRoomDoc> = 
         hostId: room.hostId,
         playerIds: room.playerIds,
         seed: room.seed,
-        mapId: room.map?.mapId ?? '',
-        mapData: new Binary(room.map?.data ?? new Uint8Array()),
+        maps: room.maps.map((m) => ({ mapId: m.mapId, data: new Binary(m.data) })),
         ...(room.playerInfo && { playerInfo: new Binary(toBinary(PlayerDefSchema, room.playerInfo)) }),
         ...(room.monsterInfo && { monsterInfo: new Binary(toBinary(MonsterDefSchema, room.monsterInfo)) }),
         startedAt: new Date(room.startedAt),
@@ -59,6 +59,11 @@ export async function ensureStartedRoomIndexes(rooms: Collection<StartedRoomDoc>
   await rooms.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'expiresAt_ttl' });
 }
 
+function savedMaps(doc: StartedRoomDoc): NonNullable<StartedRoomDoc['maps']> {
+  if (doc.maps) return doc.maps;
+  return doc.mapData ? [{ mapId: doc.mapId ?? '', data: doc.mapData }] : [];
+}
+
 /** 서버 시작 시 1회: 만료되지 않은 시작된 방을 메모리로 되살리고 개수를 돌려준다 */
 export async function restoreStartedRooms(
   rooms: Collection<StartedRoomDoc> = startedRoomsCollection(),
@@ -72,7 +77,7 @@ export async function restoreStartedRooms(
       hostId: doc.hostId,
       playerIds: doc.playerIds,
       seed: doc.seed,
-      map: battleMap(doc.mapData ? new Uint8Array(doc.mapData.buffer) : new Uint8Array(), doc.mapId ?? ''),
+      maps: savedMaps(doc).map((m) => battleMap(new Uint8Array(m.data.buffer), m.mapId)),
       playerInfo: doc.playerInfo && fromBinary(PlayerDefSchema, new Uint8Array(doc.playerInfo.buffer)),
       monsterInfo: doc.monsterInfo && fromBinary(MonsterDefSchema, new Uint8Array(doc.monsterInfo.buffer)),
       startedAt: doc.startedAt.getTime(),

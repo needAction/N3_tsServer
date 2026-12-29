@@ -95,7 +95,7 @@ describe('맵 콘텐츠 내용 검사', () => {
   async function withMap(edit: (map: Json) => void, extra: Record<string, string> = {}) {
     const map = await realMap();
     edit(map);
-    return fixture({ [`${MAP_DIR}/map.json`]: JSON.stringify(map), ...extra });
+    return fixture({ [`${MAP_DIR}/stage_01_01.json`]: JSON.stringify(map), ...extra });
   }
 
   test('지금 1-1 맵: 오류 없음, 정해지지 않은 배치 값은 경고로만 알린다', async () => {
@@ -156,7 +156,46 @@ describe('맵 콘텐츠 내용 검사', () => {
     ]) {
       assert.ok(problems.some((p) => p.includes(word)), `${word} 오류 누락:\n${problems.join('\n')}`);
     }
-    assert.ok(problems.every((p) => p.includes('map.json')), '오류에 파일 이름이 있어야 함');
+    assert.ok(problems.every((p) => p.includes('stage_01_01.json')), '오류에 파일 이름이 있어야 함');
+  });
+
+  const simple = (mapId: string, edit: (map: Json) => void = () => {}) => {
+    const map: Json = { mapId, waveCount: 1, waves: [{ waveNumber: 1, monsters: [{ monsterType: 'melee', spawnCount: 1, anchorName: 'A' }] }] };
+    edit(map);
+    return JSON.stringify({ map });
+  };
+  const files = (...ids: string[]) => Object.fromEntries(ids.map((id) => [`${MAP_DIR}/${id}.json`, simple(id)]));
+
+  test('번호가 이어지고 stage_boss 로 끝나면 통과', async () => {
+    assert.equal((await loadContent(await fixture(files('stage_01_01', 'stage_01_02', 'stage_02_01', 'stage_boss')))).size, 4);
+  });
+
+  test('스테이지·방 번호가 빠지면 빠진 맵을 알려 준다', async () => {
+    const problems = await problemsOf(await fixture(files('stage_01_01', 'stage_01_03', 'stage_03_01')));
+    assert.equal(problems.length, 2, problems.join('\n'));
+    assert.match(problems[0], /stage_01_03 앞에 stage_01_02/);
+    assert.match(problems[1], /stage_03_01 앞에 stage_02_01/);
+  });
+
+  test('이름 규칙이 다르거나 파일 이름과 mapId 가 다르면 오류', async () => {
+    const problems = await problemsOf(await fixture({ ...files('stage_01_01', 'stage_1_2'), [`${MAP_DIR}/stage_01_02.json`]: simple('stage_01_03') }));
+    assert.ok(problems.some((p) => p.includes('stage_1_2') && p.includes('규칙')), problems.join('\n'));
+    assert.ok(problems.some((p) => p.includes('stage_01_02.json') && p.includes('파일 이름')), problems.join('\n'));
+  });
+
+  test('간단 형식: 웨이브 값과 몬스터 종류를 확인한다', async () => {
+    const problems = await problemsOf(
+      await fixture({
+        [`${MAP_DIR}/stage_01_01.json`]: simple('stage_01_01', (m) => {
+          m.waveCount = 3;
+          m.waves[0].monsters.push({ monsterType: 'unknown', spawnCount: 0, anchorName: '' });
+          m.waves.push({ waveNumber: 5, monsters: [] });
+        }),
+        'n3.v1.MonsterDef/monster.json': JSON.stringify({ monsters: [{ id: 'melee' }] }),
+      }),
+    );
+    for (const word of ['waveCount 3', 'spawnCount', 'anchorName', 'monsterType(unknown)', 'waves[1].waveNumber', 'waves[1].monsters'])
+      assert.ok(problems.some((p) => p.includes(word)), `${word} 오류 누락:\n${problems.join('\n')}`);
   });
 
   test('mapId 가 비었거나 여러 파일에 같으면 오류', async () => {

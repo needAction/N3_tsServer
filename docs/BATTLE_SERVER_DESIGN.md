@@ -233,8 +233,8 @@ sequenceDiagram
     participant C as 클라이언트 (A, B)
     participant B as 전투 서버
     participant M as N3_Server
-    Note over M: 방장 /rooms/start: 시드 생성, 맵 선택
-    M->>B: POST /battles/setup (7780)<br/>BattleSetup{room_id, player_ids, room_no, seed, map_data, map_sha256, player_info, monster_info}
+    Note over M: 방장 /rooms/start: 시드 생성, 모든 스테이지 맵 확정
+    M->>B: POST /battles/setup (7780)<br/>BattleSetup{room_id, player_ids, room_no, seed, map_data, map_sha256, player_info, monster_info, stage(첫 스테이지 맵 전부)}
     B->>B: sha256·명단·시드·맵 확인 후 방 준비
     B-->>M: BattleSetupAck{room_id, map_sha256}
     M->>M: ack 가 보낸 값과 같으면 STARTED (아니면 재시도, 끝내 실패하면 503·WAITING)
@@ -334,6 +334,8 @@ sequenceDiagram
 | setup | 404 | 시작된 방이 아님(없거나 1시간 경과). 입장 거절 |
 | setup | 401 | 서버 설정 오류. 오류 로그 남기고 입장 거절 (재시도하지 않음) |
 | setup | 5xx, 연결 실패 | 짧은 간격으로 몇 번 재시도, 계속 실패하면 입장 거절 |
+| stage | 200 `StageMaps` | 맵마다 해시·`map_id` 확인. 틀리면 다시 요청 ([BATTLE_STAGE_MAPS.md](BATTLE_STAGE_MAPS.md)) |
+| stage | 400 | 이 방에 없는 `stage_id`. 재시도하지 않음 |
 | result | 204 | 완료. 방 해제 |
 | result | 409 | 이미 다른 결과가 저장됨. 오류 로그만 남기고 재시도하지 않음 |
 | result | 404 | 방이 이미 정리됨(시작 후 1시간 경과 등). 오류 로그 |
@@ -345,7 +347,7 @@ sequenceDiagram
   메인 서버는 전적을 남기지 않고 시작된 방만 지웁니다. 알리지 않으면 메인 서버가 그 방을 1시간 동안 "전투 중"으로 들고 있습니다.
   준비 응답(BattleReady)은 전투 서버가 판단하는 일이라 클라이언트 → 전투 서버로 바로 받고, 메인 서버에는 결과(result) 또는 무산(abort)만 알립니다.
 
-- 맵은 `BattleSetup.map_data`(바이트)로만 받습니다. 시드로 맵을 다시 만들지 않습니다 (규칙 2).
+- 맵은 메인 서버가 보낸 바이트(`BattleSetup`의 `map_data`·`stage`, `StageMaps`)로만 받습니다. 시드로 맵을 다시 만들지 않습니다 (규칙 2).
 - 판 안의 무작위 요소는 `BattleSetup.seed`로 시작한 `BattleRoom.Random`으로 정합니다 (같은 시드면 같은 순서, 버그 재현용).
 - 전투는 시작 후 1시간 안에 끝나야 합니다. 넘기면 메인 서버가 방을 지워 결과 보고가 404가 됩니다.
 

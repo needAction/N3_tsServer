@@ -10,7 +10,7 @@ import {
   RegisterResponseSchema,
 } from '../generated/n3/v1/auth_pb.js';
 import { ErrorResponseSchema, HealthResponseSchema } from '../generated/n3/v1/common_pb.js';
-import { BattleAbortReason, BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema, BattlePresenceSchema, BattlePresencePhase } from '../generated/n3/v1/internal_pb.js';
+import { BattleAbortReason, BattleAbortSchema, BattleResultSchema, BattleSetupRequestSchema, BattleSetupSchema, BattleStageRequestSchema, StageMapsSchema, BattlePresenceSchema, BattlePresencePhase } from '../generated/n3/v1/internal_pb.js';
 import {
   AcceptInviteRequestSchema,
   CreateRoomRequestSchema,
@@ -51,11 +51,12 @@ const BATTLE_SETUP_GUIDE = [
   '',
   '| 필드 | 내용 | 원본 |',
   '| --- | --- | --- |',
-  '| `map_data`, `map_sha256` | 맵 (`n3.v1.MapDefinition` 바이트와 해시) | `content/n3.v1.MapDefinition/` 중 시드로 고른 하나 |',
+  '| `map_data`, `map_sha256` | 첫 맵 `stage_01_01` (`n3.v1.MapDefinition` 바이트와 해시) | `content/n3.v1.MapDefinition/` |',
+  '| `stage` | 첫 스테이지의 맵 전부 (`stage_01_01` ~ `stage_01_마지막`)와 다음 스테이지 ID | `content/n3.v1.MapDefinition/` |',
   '| `player_info` | 플레이어 정의 (`n3.v1.PlayerDef`) | `content/n3.v1.PlayerDef/` |',
   '| `monster_info` | 몬스터 정의 (`n3.v1.MonsterDef`) | `content/n3.v1.MonsterDef/` |',
   '',
-  '- `map_sha256` 은 `map_data` 만 확인한다. `player_info`·`monster_info` 는 콘텐츠가 없거나 이 필드가 생기기 전에 시작된 방이면 없다.',
+  '- `map_sha256` 은 `map_data` 만 확인한다. `stage.maps` 는 맵마다 `map_sha256` 이 따로 있다. `player_info`·`monster_info` 는 콘텐츠가 없거나 이 필드가 생기기 전에 시작된 방이면 없다.',
   '- 무기·공격 종류마다 다른 값은 optional 이다. 그 종류에 없는 값은 오지 않는다 (0 과 구분).',
   '',
   '**응답 예시** (`protoc --decode` 출력 일부, 값은 예시)',
@@ -81,6 +82,9 @@ const BATTLE_SETUP_GUIDE = [
 const FIELD_NOTES: Record<string, string> = {
   'n3.v1.BattleSetup.player_info': '플레이어 정의. 콘텐츠가 없으면 없음',
   'n3.v1.BattleSetup.monster_info': '몬스터 정의. 콘텐츠가 없으면 없음',
+  'n3.v1.BattleSetup.stage': '첫 스테이지의 맵 전부. 다음 스테이지는 /internal/battles/stage 로 받음',
+  'n3.v1.StageMaps.stage_id': '예: stage_01, stage_boss',
+  'n3.v1.StageMaps.next_stage_id': '다음 씬 전환 때 요청할 스테이지. 비어 있으면 마지막',
   'n3.v1.PlayerDef.source_revision': '기획 버전. 예: player-v0.5',
   'n3.v1.PlayerDef.weapons': '무기 목록. id 로 구분',
   'n3.v1.PlayerWeapon.id': 'rifle, shotgun, blade',
@@ -187,7 +191,7 @@ const OPERATIONS: Operation[] = [
     tag: 'rooms',
     summary: '방장 전용 게임 시작',
     description:
-      '서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 시드를 만들고 맵을 고른다. ' +
+      '서버가 방장 권한, WAITING 상태, 2인 정원, 입장 유저의 준비를 다시 확인한 뒤 시드를 만들고 이번 판의 맵을 정한다. ' +
       '그 다음 전투 서버로 전투 정보(`n3.v1.BattleSetup`: 참가자, 방 번호, 시드, 맵 바이트와 sha256, 플레이어·몬스터 정의)를 밀어 넣고, ' +
       '전투 서버가 같은 해시로 확인(ack)하면 STARTED 로 바꾼다 (보통 수십 ms, 재시도 포함 최대 약 6초). ' +
       '이미 시작된 방에 방장이 다시 요청하면 맵을 다시 만들지 않고 같은 방을 200 으로 돌려준다. 보내는 중에 온 요청은 같은 결과를 기다린다. ' +
@@ -273,6 +277,19 @@ const OPERATIONS: Operation[] = [
     request: { schema: BattleSetupRequestSchema, example: { roomId: 'ROOM_ID' } },
     response: BattleSetupSchema,
     errors: { 401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림`, 404: '시작된 방이 없음' },
+  },
+  {
+    method: 'post',
+    path: '/internal/battles/stage',
+    tag: 'internal',
+    summary: '[전투 서버] 씬 전환: 다음 스테이지 맵 받기',
+    description:
+      '스테이지 번호가 바뀌어 씬을 전환할 때 부른다. 그 스테이지의 맵 전부(`stage_02_01` ~ `stage_02_마지막`)를 진행 순서로 돌려준다. ' +
+      '`stage_id` 에는 앞서 받은 `StageMaps.next_stage_id` 를 넣는다. 응답의 `next_stage_id` 가 비어 있으면 마지막 스테이지다. ' +
+      '방이 시작될 때 정한 맵이라 여러 번 불러도 같은 내용이다. 받은 쪽은 맵마다 sha256(map_data) == map_sha256 을 확인하고, 다르면 다시 요청한다.',
+    request: { schema: BattleStageRequestSchema, example: { roomId: 'ROOM_ID', stageId: 'stage_02' } },
+    response: StageMapsSchema,
+    errors: { 400: '이 방에 없는 stage_id', 401: `${INTERNAL_KEY_HEADER} 헤더가 없거나 틀림`, 404: '시작된 방이 없음' },
   },
   {
     method: 'post',

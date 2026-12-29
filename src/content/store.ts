@@ -3,10 +3,11 @@ import { basename, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRegistry, fromJson, type DescFile, type DescMessage, type MessageShape, type Registry } from '@bufbuild/protobuf';
 import { MapDefinitionSchema, type MapDefinition } from '../generated/n3/v1/map_pb.js';
+import { MonsterDefSchema, type MonsterDef } from '../generated/n3/v1/monster_pb.js';
 import { checkBattleDefs } from './battleDefs.js';
 import { checkMaps } from './mapCheck.js';
 
-// 기획 콘텐츠(JSON)를 서버 시작 시 한 번 읽어 메모리에 둔다. 매칭 성공 시 이 원본을 가공해 MapInfo 를 만든다.
+// 기획 콘텐츠(JSON)를 서버 시작 시 한 번 읽어 메모리에 둔다. 방이 시작되면 이 원본을 전투 서버로 보낸다.
 // - 위치: content/<메시지 전체 이름>/<이름>.json  (예: content/n3.v1.StageDefinition/stage_1.json)
 // - 내용: 그 .proto 메시지의 표준 JSON 형식. 없는 필드·틀린 형식이 있으면 서버가 시작되지 않는다
 // - 규칙은 GRAFTWAKE/Content 와 같다. 작성 규칙: content/README.md
@@ -81,7 +82,7 @@ export async function loadContent(dir: string, registry?: Registry): Promise<Con
     if (!folder.isDirectory()) continue; // README.md 등
     const schema = types.getMessage(folder.name);
     if (!schema) {
-      problems.push(`${folder.name}/: .proto 에 이런 메시지가 없습니다 (폴더 이름은 메시지 전체 이름, 예: n3.v1.MapInfo)`);
+      problems.push(`${folder.name}/: .proto 에 이런 메시지가 없습니다 (폴더 이름은 메시지 전체 이름, 예: n3.v1.MapDefinition)`);
       continue;
     }
     const entries = new Map<string, ContentEntry>();
@@ -109,7 +110,8 @@ export async function loadContent(dir: string, registry?: Registry): Promise<Con
 
   // 형식 다음에 내용 검사 (맵: src/content/mapCheck.ts)
   const maps = [...(byType.get(MapDefinitionSchema.typeName)?.values() ?? [])].map((e) => ({ file: e.file, message: e.message as MapDefinition }));
-  const checked = checkMaps(maps);
+  const monsters = [...(byType.get(MonsterDefSchema.typeName)?.values() ?? [])].flatMap((e) => (e.message as MonsterDef).monsters.map((m) => m.id));
+  const checked = checkMaps(maps, monsters.length > 0 ? new Set(monsters) : undefined);
   // 플레이어·몬스터 정의: src/content/battleDefs.ts
   problems.push(...checked.problems, ...checkBattleDefs(new ContentSet(byType)));
 

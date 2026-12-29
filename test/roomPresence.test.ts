@@ -79,7 +79,7 @@ test('만료 검사는 가장 빠른 만료 시각에만 하고, 늦춰진 기�
 });
 
 test('더 이른 만료가 생기면 예정 시각을 앞당긴다 (전투방 1시간 → 준비 중 10초)', () => {
-  rooms.restoreStartedRoom({ roomId: 'b', roomNo: 1, hostId: 'h', playerIds: ['h', 'g'], seed: 1, map: undefined, startedAt: 0 });
+  rooms.restoreStartedRoom({ roomId: 'b', roomNo: 1, hostId: 'h', playerIds: ['h', 'g'], seed: 1, maps: [], startedAt: 0 });
   assert.equal(rooms.nextExpiryForTests(), rooms.BATTLE_TIMEOUT_MS + 1);
   rooms.reportBattlePresence('b', 'prepared', 1_000);
   assert.equal(rooms.nextExpiryForTests(), 11_000);

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, afterEach, before, describe, test } from 'node:test';
+import { Binary } from 'mongodb';
 import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 
 process.env.MONGO_DB = `n3_test_${randomUUID().replaceAll('-', '')}`;
@@ -18,7 +19,7 @@ const { battleResultsCollection } = await import('../src/matchmaking/battleResul
 const { asPlayer } = await import('./helpers/asPlayer.js');
 const { JoinRoomRequestSchema, SetReadyRequestSchema, InviteRequestSchema, InviteSchema, AcceptInviteRequestSchema, RoomSchema, RoomState } =
   await import('../src/generated/n3/v1/room_pb.js');
-const { BattleSetupRequestSchema, BattleSetupSchema, BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
+const { BattleSetupRequestSchema, BattleSetupSchema, BattleStageRequestSchema, BattleResultSchema } = await import('../src/generated/n3/v1/internal_pb.js');
 
 const { ContentSet, loadContent, setContent } = await import('../src/content/store.js');
 const { config } = await import('../src/config/index.js');
@@ -80,7 +81,7 @@ describe('started_rooms', () => {
     assert.equal(doc.hostId, a);
     assert.ok(doc.seed > 0);
     assert.ok(doc.roomNo > 0);
-    assert.equal(doc.mapData.length(), 0); // 이 테스트는 맵 콘텐츠를 읽지 않는다 (빈 맵)
+    assert.deepEqual(doc.maps, []); // 이 테스트는 맵 콘텐츠를 읽지 않는다 (빈 맵)
     assert.equal(doc.expiresAt.getTime() - doc.startedAt.getTime(), rooms.BATTLE_TIMEOUT_MS);
   });
 
@@ -134,6 +135,9 @@ describe('started_rooms', () => {
       const { roomId } = await startViaRoom();
       const before = (await setup(roomId)).rawPayload;
       const sent = fromBinary(BattleSetupSchema, before);
+      const stage = () => call('/internal/battles/stage', BattleStageRequestSchema, { roomId, stageId: 'stage_02' }, true);
+      const stage2 = await stage();
+      assert.equal(stage2.statusCode, 200);
       assert.ok(sent.playerInfo && sent.monsterInfo);
       setContent(new ContentSet(new Map())); // 재시작 뒤 콘텐츠가 달라진 상황
       rooms.resetForTests();
@@ -141,9 +145,20 @@ describe('started_rooms', () => {
       const again = fromBinary(BattleSetupSchema, (await setup(roomId)).rawPayload);
       // 방 번호는 다른 테스트가 남긴 방과 겹치면 새로 매겨지므로 비교하지 않는다
       assert.deepEqual({ ...again, roomNo: 0 }, { ...sent, roomNo: 0 });
+      assert.deepEqual((await stage()).rawPayload, stage2.rawPayload); // 다음 스테이지 맵도 시작할 때 그대로
     } finally {
       setContent(undefined);
     }
+  });
+
+  test('재시작 후: 맵 하나만 저장하던 예전 형식의 방도 되살린다', async () => {
+    const { roomId } = await startViaRoom();
+    await startedRoomsCollection().updateOne({ _id: roomId }, { $unset: { maps: 1 }, $set: { mapId: 'stage_01_01', mapData: new Binary(new Uint8Array([1, 2, 3])) } });
+    rooms.resetForTests();
+    await restoreStartedRooms();
+    const sent = fromBinary(BattleSetupSchema, (await setup(roomId)).rawPayload);
+    assert.deepEqual([...sent.mapData], [1, 2, 3]);
+    assert.deepEqual(sent.stage?.maps.map((m) => m.mapId), ['stage_01_01']);
   });
 
   test('만료된 방은 되살리지 않는다', async () => {

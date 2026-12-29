@@ -4,7 +4,7 @@ import { battleDefs } from '../content/battleDefs.js';
 import { content } from '../content/store.js';
 import type { MonsterDef } from '../generated/n3/v1/monster_pb.js';
 import type { PlayerDef } from '../generated/n3/v1/player_pb.js';
-import { generateMap, type BattleMap } from './map.js';
+import { battleMap, battleMaps, stageMaps, type BattleMap } from './map.js';
 
 // 메모리 기반 방 / 초대 관리 (서버 1대 기준).
 // 대기 중인 방과 초대는 재시작하면 사라진다. 시작된 방은 저장소(StartedRoomStore)에 저장해 두고 재시작 때 되살린다.
@@ -26,7 +26,7 @@ export interface Room {
   // starting: 전투 서버로 전투 정보를 보내는 중 (몇 초). 끝나면 started, 실패하면 waiting 으로 돌아간다
   state: 'waiting' | 'starting' | 'started';
   seed: number; // 시작 전에는 0
-  map: BattleMap | undefined; // 시작 전에는 없음
+  maps: BattleMap[]; // 이번 판의 모든 스테이지 맵 (진행 순서). 시작 전에는 비어 있음
   playerInfo?: PlayerDef; // 시작할 때 정한 플레이어·몬스터 정의. 시작 전에는 없음
   monsterInfo?: MonsterDef;
   startedAt: number;
@@ -79,18 +79,29 @@ export function setBattleSetupPusher(next: BattleSetupPusher | undefined): void 
 
 /** 전투 서버로 보내는 전투 정보 (밀어 넣기와 /internal/battles/setup 이 같은 내용) */
 export function toBattleSetup(room: Room): BattleSetup {
+  // 맵 콘텐츠가 없으면 빈 맵 (테스트 환경). 전투 서버는 빈 맵을 거절한다
+  const first = room.maps[0] ?? battleMap(new Uint8Array(), '');
   return {
     $typeName: 'n3.v1.BattleSetup',
     roomId: room.roomId,
     playerIds: [...room.playerIds],
     roomNo: room.roomNo,
     seed: room.seed,
-    mapData: room.map?.data ?? new Uint8Array(),
-    mapSha256: room.map?.sha256 ?? new Uint8Array(),
+    // 첫 맵은 stage 에도 들어 있다. stage 를 아직 읽지 않는 전투 서버도 1-1 로 시작할 수 있게 함께 보낸다
+    mapData: first.data,
+    mapSha256: first.sha256,
     startedAtMs: BigInt(room.startedAt),
     playerInfo: room.playerInfo,
     monsterInfo: room.monsterInfo,
+    stage: stageMaps(room.maps),
   };
+}
+
+/** 씬이 바뀔 때 전투 서버가 받아 가는 스테이지 맵 묶음. 방이 시작될 때 정한 맵에서 꺼내므로 몇 번을 요청해도 같은 내용이다 */
+export function getBattleStage(roomId: string, stageId: string): NonNullable<BattleSetup['stage']> {
+  const stage = stageMaps(getStartedRoom(roomId).maps, stageId);
+  if (!stage) throw new MatchError(400, 'unknown stage_id');
+  return stage;
 }
 
 /** 시작된 방을 저장소에 저장. 같은 방을 여러 번 저장해도 된다 (시작 요청 재전송). */
@@ -104,7 +115,7 @@ export async function removeStartedRoom(roomId: string): Promise<void> {
 }
 
 /** 서버 시작 시 저장소에서 읽은 시작된 방을 메모리에 되살린다. 이미 있는 방은 건드리지 않는다. */
-export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'roomNo' | 'hostId' | 'playerIds' | 'seed' | 'map' | 'playerInfo' | 'monsterInfo' | 'startedAt'>): void {
+export function restoreStartedRoom(saved: Pick<Room, 'roomId' | 'roomNo' | 'hostId' | 'playerIds' | 'seed' | 'maps' | 'playerInfo' | 'monsterInfo' | 'startedAt'>): void {
   if (rooms.has(saved.roomId)) return;
   const used = [...rooms.values()].some((r) => r.roomNo === saved.roomNo);
   const room: Room = {
@@ -418,7 +429,7 @@ function addRoom(playerIds: string[], title: string): Room {
     ready: new Set(),
     state: 'waiting',
     seed: 0,
-    map: undefined,
+    maps: [],
     startedAt: 0,
   };
   rooms.set(room.roomId, room);
@@ -446,7 +457,7 @@ function startOnce(room: Room): Promise<void> {
 }
 
 /**
- * 방 시작: 시드를 만들고 맵을 고른 뒤 전투 서버로 밀어 넣는다. 전투 서버가 확인(ack)해야 STARTED 가 된다.
+ * 방 시작: 시드를 만들고 이번 판의 맵(모든 스테이지)을 정한 뒤 첫 스테이지를 전투 서버로 밀어 넣는다. 전투 서버가 확인(ack)해야 STARTED 가 된다.
  * 실패하면 방을 WAITING 으로 되돌리고 503 (방장이 다시 시작하면 새 시드로 다시 보낸다.
  * 전투 서버는 아무도 들어오지 않은 방이면 새 내용으로 바꾼다).
  * 시드·맵은 전투 서버에만 간다. 클라이언트는 맵을 전투 서버에서 받는다.
@@ -454,7 +465,7 @@ function startOnce(room: Room): Promise<void> {
 async function start(room: Room): Promise<void> {
   room.state = 'starting';
   room.seed = randomInt(1, 2 ** 32);
-  room.map = generateMap(room.seed);
+  room.maps = battleMaps();
   Object.assign(room, battleDefs(content()));
   room.startedAt = Date.now();
   try {
@@ -462,7 +473,7 @@ async function start(room: Room): Promise<void> {
   } catch (err) {
     room.state = 'waiting';
     room.seed = 0;
-    room.map = undefined;
+    room.maps = [];
     room.playerInfo = undefined;
     room.monsterInfo = undefined;
     room.startedAt = 0;

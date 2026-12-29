@@ -195,7 +195,7 @@ describe('2인 커스텀 룸 시작 규칙', () => {
     assert.deepEqual(setup!.playerIds, [a, b]);
     assert.ok(setup!.seed > 0, 'seed must be delivered to the battle server');
     assert.equal(setup!.mapSha256.length, 32, 'map hash must be delivered to the battle server');
-    assert.ok(rooms.getStartedRoom(roomId).map, 'map must be generated');
+    assert.ok(Array.isArray(rooms.getStartedRoom(roomId).maps));
   });
 
   test('시작 요청 중복: 전투 준비와 맵 생성은 한 번만', async () => {
@@ -205,11 +205,11 @@ describe('2인 커스텀 룸 시작 규칙', () => {
     assert.equal(r1.statusCode, 200);
     assert.equal(r2.statusCode, 200);
     const room = rooms.getStartedRoom(roomId);
-    const { seed, map, startedAt } = room;
+    const { seed, maps, startedAt } = room;
     const first = await battleSetup(roomId);
     await ok('/rooms/start', a);
     assert.equal(room.seed, seed);
-    assert.equal(room.map, map); // 같은 객체: 다시 생성되지 않음
+    assert.equal(room.maps, maps); // 같은 객체: 다시 생성되지 않음
     assert.equal(room.startedAt, startedAt);
     assert.deepEqual((await battleSetup(roomId)).setup, first.setup);
   });
@@ -218,10 +218,10 @@ describe('2인 커스텀 룸 시작 규칙', () => {
     const { a, b, roomId } = await twoPlayers();
     await ok('/rooms/ready', b, { ready: true });
     await ok('/rooms/start', a);
-    const { map } = rooms.getStartedRoom(roomId);
+    const { maps } = rooms.getStartedRoom(roomId);
     const afterCancel = await ok('/rooms/ready', b, { ready: false });
     assert.equal(afterCancel.state, RoomState.STARTED);
-    assert.equal(rooms.getStartedRoom(roomId).map, map);
+    assert.equal(rooms.getStartedRoom(roomId).maps, maps);
   });
 
   test('방에 없는 플레이어의 시작 요청: 404', async () => {

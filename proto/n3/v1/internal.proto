@@ -16,12 +16,19 @@ option csharp_namespace = "N3.Protocol.V1";
 // 2) 가져오기 (예비): 전투 서버가 모르는 방으로 입장 요청이 오면 메인 서버 POST /internal/battles/setup 으로 같은 BattleSetup 을 받는다.
 //    (전투 서버 재시작, BATTLE_SERVER_URL 을 비운 개발 환경)
 //
+// 스테이지(씬)별 맵 전달
+// - 방이 시작될 때(BattleSetup)는 첫 스테이지의 맵 전부(stage_01_01 ~ stage_01_마지막)를 stage 에 넣어 보낸다.
+// - 씬이 바뀔 때 전투 서버가 POST /internal/battles/stage 로 다음 스테이지(stage.next_stage_id)의 맵 전부를 받는다.
+//   02_01 ~ 02_마지막, ..., 마지막은 stage_boss. next_stage_id 가 비어 있으면 더 받을 스테이지가 없다.
+// - 모든 스테이지의 맵은 방이 시작될 때 정해진다. 진행 중에 기획 데이터가 바뀌어도 그 방은 시작할 때의 맵을 받는다.
+//
 // 전투가 끝나면 전투 서버가 결과(POST /internal/battles/result) 또는 무산(POST /internal/battles/abort)을 보고하고, 메인 서버는 방을 지운다.
 //
 // 전투 서버가 BattleSetup 을 받으면 확인할 것 (하나라도 틀리면 400 으로 거절, 가져오기면 한 번 다시 받음)
 // - sha256(map_data) == map_sha256, map_data 가 MapDefinition 으로 읽히고 map_id 가 비어 있지 않음
 // - room_id 가 비어 있지 않음 (가져오기면 요청한 room_id 와 같음)
 // - player_ids 가 서로 다른 2명, seed != 0
+// - stage.maps 의 맵마다 sha256(map_data) == map_sha256
 
 // POST /internal/battles/setup (메인 서버) 요청
 message BattleSetupRequest {
@@ -34,14 +41,36 @@ message BattleSetup {
   string room_id = 1;
   repeated string player_ids = 2; // 참가자 ID (2인 전용, 방장이 첫 번째)
   uint32 room_no = 5; // 로비에 보인 방 번호 (로그·표시용. 방 식별은 room_id)
-  uint32 seed = 6; // 이번 판의 난수 시드 (0 아님). 맵 선택에 썼고, 전투 서버의 무작위 요소(스폰 종류 뽑기 등)도 이 값으로 시작한다
-  bytes map_data = 7; // MapDefinition 직렬화 바이트. 받은 바이트 그대로 해시를 확인한 뒤 읽는다
+  uint32 seed = 6; // 이번 판의 난수 시드 (0 아님). 전투 서버의 무작위 요소(스폰 종류 뽑기 등)를 이 값으로 시작한다
+  bytes map_data = 7; // 첫 맵(stage.maps 의 첫 번째와 같음)의 MapDefinition 직렬화 바이트. 받은 바이트 그대로 해시를 확인한 뒤 읽는다
   bytes map_sha256 = 8; // sha256(map_data), 32바이트
   int64 started_at_ms = 9; // 방이 시작된 시각 (Unix ms)
   // 플레이어·몬스터 정의. 맵과 별도의 메시지로 보낸다 (map_sha256 은 map_data 만 확인한다).
   // 메인 서버에 해당 콘텐츠가 없거나, 이 필드가 생기기 전에 시작된 방이면 없음
   PlayerDef player_info = 10;
   MonsterDef monster_info = 11;
+  StageMaps stage = 12; // 첫 스테이지의 맵 전부. 맵 콘텐츠가 없으면 없음
+}
+
+// 한 스테이지(= 씬 하나)의 맵 전부
+message StageMaps {
+  string stage_id = 1; // 예: stage_01, stage_02, stage_boss
+  repeated StageMap maps = 2; // 진행 순서 (stage_01_01, stage_01_02, ...)
+  string next_stage_id = 3; // 다음 씬 전환 때 요청할 스테이지. 비어 있으면 마지막 스테이지
+}
+
+message StageMap {
+  string map_id = 1; // 예: stage_01_02
+  bytes map_data = 2; // MapDefinition 직렬화 바이트
+  bytes map_sha256 = 3; // sha256(map_data), 32바이트
+}
+
+// POST /internal/battles/stage (메인 서버) 요청 -> 200 StageMaps. 씬이 바뀔 때 전투 서버가 부른다.
+// 상태를 바꾸지 않으므로 응답을 못 받았거나 해시가 다르면 같은 요청을 다시 보내면 된다 (항상 같은 내용).
+// 시작된 방이 없으면 404 (BATTLE_NOT_FOUND), 이 방에 없는 stage_id 면 400.
+message BattleStageRequest {
+  string room_id = 1;
+  string stage_id = 2; // 앞서 받은 StageMaps.next_stage_id
 }
 
 // POST /battles/setup (전투 서버) 응답: 확인을 마치고 방을 준비했다는 답.
@@ -49,6 +78,9 @@ message BattleSetup {
 message BattleSetupAck {
   string room_id = 1;
   bytes map_sha256 = 2; // 전투 서버가 받은 map_data 로 직접 계산한 값
+  // stage.maps 의 map_data 마다 직접 계산한 값 (같은 순서). 메인 서버는 하나라도 다르면 손상으로 보고 다시 보낸다.
+  // 비어 있으면 stage 를 아직 읽지 않는 예전 전투 서버로 보고 map_sha256 만 확인한다
+  repeated bytes stage_map_sha256 = 3;
 }
 
 // 준비 ACK와 실제 게임 진행 상태를 구분합니다. 종료는 기존 result/abort API를 사용합니다.
