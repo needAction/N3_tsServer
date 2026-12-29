@@ -23,6 +23,7 @@ N3_project/             ← 공통 상위 폴더
 - 대기방·전투방이 언제 정리되는지(생존 신호 presence, 준비 중 10초 / 전투 중 60초), 배포 순서, 주의점은 [생존 신호](docs/BATTLE_PRESENCE.md)를 봅니다.
 - 전투 서버로 보내는 플레이어·몬스터 정의(`player_info`, `monster_info`)와 읽는 법은 [플레이어·몬스터 정의 전달](docs/BATTLE_PLAYER_MONSTER_INFO.md)을 봅니다.
 - 맵을 스테이지(씬) 단위로 나눠 보내는 방식(`stage_01_01` ~ `stage_boss`)은 [스테이지별 맵 전달](docs/BATTLE_STAGE_MAPS.md)을 봅니다.
+- 1-1부터 2-3까지 실제 서버로 플레이한 결과와 발견한 이슈는 [전체 플레이 테스트 결과](docs/BATTLE_STAGE2_PLAYTEST.md)를 봅니다.
 - Protobuf 공용 정의는 지금은 이 저장소 `proto/`에 있습니다. 필요해지면 별도 저장소 `N3_Protocol`로 분리합니다.
 
 세 프로그램은 **각각 독립적으로** 실행되고, 정해진 API로만 통신합니다.

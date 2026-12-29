@@ -95,7 +95,7 @@ sequenceDiagram
 - 메인 서버: `src/content/stages.ts`, `src/content/mapCheck.ts`, `src/matchmaking/map.ts`, `src/http/routes/internal.ts`
 - 전투 서버(GRAFTWAKE `Assets/3.Script/Server/`): `BattleSetupCheck.cs`, `BattleRoom.cs`, `MainServerApi.cs`, `BattleServer.cs`(`UpdateStageChange`), `ServerBattle.cs`(`EnterStageTwo`), `SetupReceiver.cs`
 - 클라이언트: `SceneFlow.cs`, `BattleClient.cs`, `LanWorld.cs`. 공용: `Shared/Maps/BattleScene.cs`(맵 → 씬), `StageTwoLayout.cs`(도착 자리·충돌)
-- 확인: Unity EditMode 전체 테스트와 메인 서버 테스트 통과. **실제 서버 두 대와 클라이언트 두 대로는 아직 확인하지 않음**
+- 확인: Unity EditMode 전체 테스트와 메인 서버 테스트 통과. 실제 서버와 클라이언트 두 개로 1-1부터 2-3까지 자동 플레이도 통과 ([테스트 결과](BATTLE_STAGE2_PLAYTEST.md))
 - `Resources/Balance`의 파일은 LAN·1인·에디터 테스트용으로만 남아 있습니다.
 
 ## 4. 실제 환경 기대 결과
